@@ -45,7 +45,7 @@ Ukuran layar tetap, jadi pilihan "layar adaptif" dan "Paskan layar" dihapus.
 
 ## Melaporkan masalah
 
-Buka **Settings > About iMacPad6 > Check this tablet**, lalu lampirkan berkasnya di [Issues](../../issues). Laporkan ke sini, bukan ke proyek asli.
+Buka **About > Check this tablet** (di bilah kiri; saat tablet tegak, lewat ikon Settings), lalu lampirkan berkasnya di [Issues](../../issues). Laporkan ke sini, bukan ke proyek asli.
 
 ## Membangun
 

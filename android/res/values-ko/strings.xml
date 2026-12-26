@@ -288,4 +288,11 @@
     <string name="dialog_discard_suspended_title">일시 중단 상태를 삭제하시겠습니까?</string>
     <string name="dialog_discard_suspended_message">다음에는 Mac이 정상적으로 시작됩니다. macOS의 저장되지 않은 데이터가 유실됩니다.</string>
     <string name="dialog_discard">삭제</string>
+    <string name="rail_storage_free">남은 저장공간</string>
+    <string name="rail_memory_free">남은 메모리</string>
+    <string name="fact_memory">메모리</string>
+    <string name="fact_cpu">CPU</string>
+    <string name="fact_screen">화면</string>
+    <string name="home_first_title">첫 번째 Mac 만들기</string>
+    <string name="home_first_body">macOS는 Apple에서 직접 다운로드합니다. 설치에는 1시간 이상 걸리며 약 45 GB의 여유 공간이 필요합니다. 충전하면서 진행하세요.</string>
 </resources>

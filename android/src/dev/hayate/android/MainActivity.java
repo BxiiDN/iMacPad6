@@ -235,7 +235,8 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         };
         dock.setOrientation(LinearLayout.HORIZONTAL);
         dock.setGravity(Gravity.CENTER_VERTICAL);
-        dock.setBackground(Ui.round(0x99101320, 14));
+        dock.setBackground(Ui.round((Ui.SURFACE & 0x00ffffff) | 0xb3000000, Ui.PILL));
+        dock.setPadding(Ui.dp(this, 6), 0, Ui.dp(this, 6), 0);
         dock.setFocusable(false);
 
         dock.addView(dockButton(R.drawable.ic_keyboard, getString(R.string.menu_keyboard), v -> display.toggleKeyboard()));

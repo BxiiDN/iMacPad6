@@ -6,12 +6,12 @@ import android.os.Bundle;
 import android.widget.LinearLayout;
 import android.widget.Switch;
 
-/** Hamachi's settings, from Home: the look, the performance overlay, and About. */
+/** The app's settings, from Home: the look, the performance overlay, and About. */
 public final class SettingsActivity extends Activity {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
-        Ui.Page page = new Ui.Page(this, getString(R.string.settings_title), null, true);
+        Ui.Page page = new Ui.Page(this, getString(R.string.settings_title), null, Ui.NAV_SETTINGS).twoColumns();
         LinearLayout col = page.column;
 
         // Look.
@@ -29,8 +29,20 @@ public final class SettingsActivity extends Activity {
             });
         col.addView(look);
 
+        // About, where the rail does not have it.
+        LinearLayout aboutBox = new LinearLayout(this);
+        aboutBox.setOrientation(LinearLayout.VERTICAL);
+        aboutBox.addView(Ui.heading(this, getString(R.string.settings_section_about)));
+        LinearLayout about = Ui.card(this);
+        Ui.addRow(about, Ui.iconRow(this, 0, getString(R.string.about_title), versionName(), Ui.TEXT, true,
+            v -> startActivity(new Intent(this, AboutActivity.class))));
+        aboutBox.addView(about);
+        col.addView(aboutBox);
+        page.onArrange = () -> aboutBox.setVisibility(page.rail ? android.view.View.GONE : android.view.View.VISIBLE);
+        page.onArrange.run();
+
         // The performance overlay.
-        col.addView(Ui.heading(this, getString(R.string.settings_section_hud)));
+        page.side.addView(Ui.heading(this, getString(R.string.settings_section_hud)));
         LinearLayout hud = Ui.card(this);
         Switch show = Ui.toggleRow(hud, getString(R.string.settings_hud), getString(R.string.settings_hud_note), AppSettings.hud(this));
         LinearLayout place = new LinearLayout(this);
@@ -65,14 +77,7 @@ public final class SettingsActivity extends Activity {
             shade.run();
         });
         shade.run();
-        col.addView(hud);
-
-        // About.
-        col.addView(Ui.heading(this, getString(R.string.settings_section_about)));
-        LinearLayout about = Ui.card(this);
-        Ui.addRow(about, Ui.iconRow(this, 0, getString(R.string.about_title), versionName(), Ui.TEXT, true,
-            v -> startActivity(new Intent(this, AboutActivity.class))));
-        col.addView(about);
+        page.side.addView(hud);
     }
 
     @Override

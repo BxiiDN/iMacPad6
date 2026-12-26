@@ -40,7 +40,7 @@ public final class MacSettingsActivity extends Activity {
         }
         mac = Machines.load(this, new File(dir));
         boolean running = getIntent().getBooleanExtra("running", false);
-        page = new Ui.Page(this, mac.name, mac.osName(), true);
+        page = new Ui.Page(this, mac.name, mac.osName(), Ui.NAV_NONE).twoColumns();
         LinearLayout col = page.column;
 
         if (running) {
@@ -135,6 +135,7 @@ public final class MacSettingsActivity extends Activity {
         }, "hamachi-gpu-detect").start();
 
         // Touch & Pointer
+        col = page.side;
         col.addView(Ui.heading(this, getString(R.string.settings_section_input)));
         LinearLayout input = Ui.card(this);
         int touchIdx = mac.touch == Machines.TOUCH_NATIVE ? 1 : mac.touch == Machines.TOUCH_TRACKPAD ? 2 : 0;

@@ -42,19 +42,18 @@ import android.widget.Switch;
 import android.widget.TextView;
 
 /**
- * Hamachi's look, from its icon: an indigo (ai-iro) night behind a yellowtail nigiri. Deep indigo pages,
- * rounded grouped cards (at home beside One UI's settings), warm rice-white text and a coral accent for the
- * one main action on a screen, the sliders and the switches.
+ * iMacPad6's look, from its icon: a night blue page, violet for the one main action, and a layout for the Pad 6 lying on
+ * its side: a rail on the left, and two columns of cards. Held upright (or in a narrow window) it is one column.
  */
 final class Ui {
-    // The palette: dark (indigo night) or light (rice paper), chosen by applyTheme before a screen is built.
+    // The palette: dark or light, chosen by applyTheme before a screen is built.
     static int PAGE, SURFACE, CARD, CARD_ALT, CARD_PRESSED, BORDER, HAIRLINE;
-    /** A chosen option among several (segments, chips): lighter indigo, not the coral of the main action. */
+    /** A chosen option among several (segments, chips): not the violet of the main action. */
     static int SELECTED;
     static int TEXT, DIM, FAINT;
     static int PRIMARY_BG, PRIMARY_FG;
     static int ACCENT, GOOD, WARN, BAD, BAD_SOFT;
-    /** Ripples on cards and pages (RIPPLE_LIGHT) and on the coral main action (RIPPLE_DARK). */
+    /** Ripples on cards and pages (RIPPLE_LIGHT) and on the main action (RIPPLE_DARK). */
     static int RIPPLE_LIGHT, RIPPLE_DARK = 0x26000000;
     /** Switch and slider tracks when off, and a switch's thumb when off. */
     static int TRACK, THUMB_OFF;
@@ -70,19 +69,19 @@ final class Ui {
     private static void palette(boolean d) {
         dark = d;
         if (d) {
-            PAGE = 0xff0c0f1a; SURFACE = 0xff161b2b; CARD_ALT = 0xff1f2538; CARD_PRESSED = 0xff262e45;
-            BORDER = 0xff2b3349; HAIRLINE = 0xff232a3e; SELECTED = 0xff3a4566;
-            TEXT = 0xfff3f1ec; DIM = 0xff9ca2b4; FAINT = 0xff6a7189;
-            PRIMARY_BG = 0xfff28c7c; PRIMARY_FG = 0xff2a100c;
-            ACCENT = 0xff86aefc; GOOD = 0xff4fd18b; WARN = 0xfff5b851; BAD = 0xffff6b63; BAD_SOFT = 0xff35181c;
-            RIPPLE_LIGHT = 0x22ffffff; TRACK = 0xff2c3550; THUMB_OFF = 0xffb8bdcc;
+            PAGE = 0xff0b0d1e; SURFACE = 0xff151932; CARD_ALT = 0xff1f2445; CARD_PRESSED = 0xff282e56;
+            BORDER = 0xff2c3360; HAIRLINE = 0xff222849; SELECTED = 0xff3b3f86;
+            TEXT = 0xfff4f4fb; DIM = 0xffa7acce; FAINT = 0xff7f86ae;
+            PRIMARY_BG = 0xff6d5bff; PRIMARY_FG = 0xffffffff;
+            ACCENT = 0xffa99eff; GOOD = 0xff4fd18b; WARN = 0xffffb35c; BAD = 0xffff6b7d; BAD_SOFT = 0xff3a1a33;
+            RIPPLE_LIGHT = 0x22ffffff; TRACK = 0xff2d3462; THUMB_OFF = 0xffb9bdd6;
         } else {
-            PAGE = 0xfff4f3ef; SURFACE = 0xffffffff; CARD_ALT = 0xffecebe6; CARD_PRESSED = 0xffe2e1da;
-            BORDER = 0xffdcdbd4; HAIRLINE = 0xffe9e8e2; SELECTED = 0xffd9def0;
-            TEXT = 0xff171a26; DIM = 0xff5d6273; FAINT = 0xff8d92a1;
-            PRIMARY_BG = 0xffe8705e; PRIMARY_FG = 0xffffffff;
-            ACCENT = 0xff2f62d0; GOOD = 0xff1d9655; WARN = 0xffb77708; BAD = 0xffd6362d; BAD_SOFT = 0xfffbe6e4;
-            RIPPLE_LIGHT = 0x1a000000; TRACK = 0xffd4d6de; THUMB_OFF = 0xffffffff;
+            PAGE = 0xfff3f3fb; SURFACE = 0xffffffff; CARD_ALT = 0xffeaeaf6; CARD_PRESSED = 0xffdedef0;
+            BORDER = 0xffd6d7ea; HAIRLINE = 0xffe7e7f3; SELECTED = 0xffdbd6ff;
+            TEXT = 0xff15162b; DIM = 0xff595c7b; FAINT = 0xff767a99;
+            PRIMARY_BG = 0xff5b47eb; PRIMARY_FG = 0xffffffff;
+            ACCENT = 0xff4a38cf; GOOD = 0xff1a8a4e; WARN = 0xffa86400; BAD = 0xffd12f4a; BAD_SOFT = 0xfffce5ea;
+            RIPPLE_LIGHT = 0x1a000000; TRACK = 0xffd2d3e8; THUMB_OFF = 0xffffffff;
         }
         CARD = SURFACE;
         ZONE_GREEN = GOOD;
@@ -114,7 +113,7 @@ final class Ui {
     }
 
     /** Corner radii (dp): cards, buttons and tiles, small controls; PILL makes a capsule. */
-    static final float R_CARD = 20, R_BUTTON = 14, R_SMALL = 10, PILL = 999;
+    static final float R_CARD = 24, R_BUTTON = 16, R_SMALL = 12, PILL = 999;
 
     private static final Object CARD_TAG = new Object();
 
@@ -177,7 +176,7 @@ final class Ui {
         return new RippleDrawable(ColorStateList.valueOf(rippleColor), round(fill, radiusDp), round(0xffffffff, radiusDp));
     }
 
-    /** A selected tile: the fill with a coral ring. */
+    /** A selected tile: the fill with a violet ring. */
     static Drawable selected(int fill) {
         return outline(fill, PRIMARY_BG, 2, R_BUTTON);
     }
@@ -240,128 +239,254 @@ final class Ui {
         return tv;
     }
 
-    /** A screen: optional flat top bar with 1px bottom hairline + centered 720dp scrolling column. */
+    /** Where a page is in the rail; NAV_NONE: a page of its own, with a back button and no rail. */
+    static final int NAV_NONE = 0, NAV_HOME = 1, NAV_SETTINGS = 2, NAV_ABOUT = 3;
+
+    /**
+     * A screen: the rail (top-level pages, when there is room), a title bar with a place for actions, and a scrolling body of
+     * one column or, after {@link #twoColumns}, two side by side ("side" goes under "column" when the window is narrow).
+     */
     static final class Page {
+        /** From these widths on (dp): the rail beside the page, and two columns in it. */
+        private static final int RAIL_FROM = 1000, TWO_FROM = 760, RAIL_WIDTH = 232;
         final ScrollView scroll;
-        final LinearLayout column;
+        final LinearLayout column, side;
+        /** At the right end of the title bar. */
+        final LinearLayout actions;
         final TextView titleView;
         final TextView subtitleView;
+        /** Whether the rail shows. */
+        boolean rail;
+        /** Run after the page took another width (turned, or in a window of another size). */
+        Runnable onArrange;
+        private final Activity a;
+        private final LinearLayout body, bar, main;
+        private final FrameLayout back;
+        private final View railView;
+        private boolean two, plain;
+        private int bodyWidth;
 
-        Page(Activity a, String title, String subtitle) {
-            this(a, title, subtitle, false);
-        }
-
-        Page(Activity a, String title, String subtitle, boolean showBack) {
+        Page(Activity a, String title, String subtitle, int nav) {
+            this.a = a;
             applyTheme(a);
-            styleWindow(a, PAGE);
-            LinearLayout root = new LinearLayout(a);
-            root.setOrientation(LinearLayout.VERTICAL);
-            root.setBackgroundColor(PAGE);
+            LinearLayout outer = new LinearLayout(a);
+            outer.setBackgroundColor(PAGE);
+            railView = nav != NAV_NONE ? rail(a, nav) : null;
+            if (railView != null) outer.addView(railView, new LinearLayout.LayoutParams(dp(a, RAIL_WIDTH), ViewGroup.LayoutParams.MATCH_PARENT));
 
-            TextView tvTitle = null;
-            TextView tvSub = null;
+            main = new LinearLayout(a);
+            main.setOrientation(LinearLayout.VERTICAL);
+            outer.addView(main, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
 
-            if (showBack) {
-                FrameLayout barCenter = new FrameLayout(a);
-                barCenter.setBackgroundColor(PAGE);
-
-                LinearLayout bar = new LinearLayout(a);
-                bar.setOrientation(LinearLayout.HORIZONTAL);
-                bar.setGravity(Gravity.CENTER_VERTICAL);
-                bar.setMinimumHeight(dp(a, 54));
-                bar.setPadding(dp(a, 10), dp(a, 8), dp(a, 20), dp(a, 8));
-
-                FrameLayout backBtn = new FrameLayout(a);
-                backBtn.setBackground(pressable(a));
-                backBtn.setContentDescription(a.getString(R.string.nav_back));
-                backBtn.addView(icon(a, R.drawable.ic_back, 20, TEXT),
-                    new FrameLayout.LayoutParams(dp(a, 20), dp(a, 20), Gravity.CENTER));
-                backBtn.setOnClickListener(v -> a.onBackPressed());
-                bar.addView(backBtn, new LinearLayout.LayoutParams(dp(a, 40), dp(a, 40)));
-
-                LinearLayout titleWrap = new LinearLayout(a);
-                titleWrap.setOrientation(LinearLayout.VERTICAL);
-                titleWrap.setPadding(dp(a, 6), 0, 0, 0);
-                if (title != null) {
-                    tvTitle = text(a, title, 19, TEXT);
-                    tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
-                    tvTitle.setLetterSpacing(-0.015f);
-                    tvTitle.setSingleLine(true);
-                    tvTitle.setEllipsize(TextUtils.TruncateAt.END);
-                    titleWrap.addView(tvTitle);
-                }
-                if (subtitle != null) {
-                    tvSub = text(a, subtitle, 12, DIM);
-                    tvSub.setSingleLine(true);
-                    tvSub.setEllipsize(TextUtils.TruncateAt.END);
-                    titleWrap.addView(tvSub);
-                }
-                bar.addView(titleWrap, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-
-                barCenter.addView(bar, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL));
-                barCenter.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-                    int max = dp(a, 720), w = r - l;
-                    int side = Math.max(dp(a, 20), (w - max) / 2);
-                    int left = Math.max(dp(a, 10), side - dp(a, 10));
-                    if (bar.getPaddingLeft() != left || bar.getPaddingRight() != side) {
-                        bar.setPadding(left, bar.getPaddingTop(), side, bar.getPaddingBottom());
-                    }
-                });
-                root.addView(barCenter);
-            }
+            bar = new LinearLayout(a);
+            bar.setGravity(Gravity.CENTER_VERTICAL);
+            bar.setMinimumHeight(dp(a, 76));
+            back = new FrameLayout(a);
+            back.setBackground(rippleRound(SURFACE, RIPPLE_LIGHT, PILL));
+            back.setContentDescription(a.getString(R.string.nav_back));
+            back.addView(icon(a, R.drawable.ic_back, 20, TEXT), new FrameLayout.LayoutParams(dp(a, 20), dp(a, 20), Gravity.CENTER));
+            back.setOnClickListener(v -> a.onBackPressed());
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(dp(a, 44), dp(a, 44));
+            bp.rightMargin = dp(a, 14);
+            bar.addView(back, bp);
+            LinearLayout titles = new LinearLayout(a);
+            titles.setOrientation(LinearLayout.VERTICAL);
+            titleView = text(a, title, 24, TEXT);
+            titleView.setTypeface(Typeface.DEFAULT_BOLD);
+            titleView.setLetterSpacing(-0.015f);
+            titleView.setSingleLine(true);
+            titleView.setEllipsize(TextUtils.TruncateAt.END);
+            titles.addView(titleView);
+            subtitleView = text(a, subtitle, 13, DIM);
+            subtitleView.setSingleLine(true);
+            subtitleView.setEllipsize(TextUtils.TruncateAt.END);
+            if (subtitle == null) subtitleView.setVisibility(View.GONE);
+            titles.addView(subtitleView);
+            bar.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            actions = new LinearLayout(a);
+            actions.setGravity(Gravity.CENTER_VERTICAL);
+            bar.addView(actions);
+            main.addView(bar);
 
             scroll = new ScrollView(a);
-            scroll.setBackgroundColor(PAGE);
             scroll.setFillViewport(true);
             scroll.setClipToPadding(false);
-
-            FrameLayout center = new FrameLayout(a);
+            body = new LinearLayout(a);
             column = new LinearLayout(a);
             column.setOrientation(LinearLayout.VERTICAL);
-            column.setPadding(dp(a, 20), dp(a, showBack ? 8 : 24), dp(a, 20), dp(a, 36));
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL);
-            center.addView(column, lp);
-            center.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-                int max = dp(a, 720), w = r - l;
-                int side = Math.max(dp(a, 20), (w - max) / 2);
-                if (column.getPaddingLeft() != side) {
-                    column.setPadding(side, column.getPaddingTop(), side, column.getPaddingBottom());
-                }
-            });
-            scroll.addView(center);
-            root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+            side = new LinearLayout(a);
+            side.setOrientation(LinearLayout.VERTICAL);
+            side.setVisibility(View.GONE);
+            body.addView(column);
+            body.addView(side);
+            scroll.addView(body);
+            main.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
-            root.setOnApplyWindowInsetsListener((v, insets) -> {
+            outer.setOnApplyWindowInsetsListener((v, insets) -> {
                 Insets s = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
                 Insets ime = insets.getInsets(WindowInsets.Type.ime());
-                int bottom = Math.max(s.bottom, ime.bottom);
                 v.setPadding(s.left, s.top, s.right, 0);
-                scroll.setPadding(0, 0, 0, bottom);
+                scroll.setPadding(0, 0, 0, Math.max(s.bottom, ime.bottom));
+                if (railView != null) railView.setPadding(railView.getPaddingLeft(), railView.getPaddingTop(), railView.getPaddingRight(), dp(a, 20) + s.bottom);
                 return insets;
             });
-
-            if (!showBack) {
-                if (title != null) {
-                    tvTitle = text(a, title, 30, TEXT);
-                    tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
-                    tvTitle.setLetterSpacing(-0.02f);
-                    tvTitle.setPadding(dp(a, 4), dp(a, 12), 0, dp(a, 4));
-                    column.addView(tvTitle);
-                }
-                if (subtitle != null) {
-                    tvSub = text(a, subtitle, 13, DIM);
-                    tvSub.setPadding(0, dp(a, 2), 0, 0);
-                    column.addView(tvSub);
-                }
-            }
-
-            titleView = tvTitle;
-            subtitleView = tvSub;
-            a.setContentView(root);
+            // The window's size before the first layout, so that nothing jumps; then whatever it really gets.
+            arrange(a.getWindowManager().getCurrentWindowMetrics().getBounds().width());
+            outer.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                int w = r - l - v.getPaddingLeft() - v.getPaddingRight();
+                if (w != bodyWidth) v.post(() -> arrange(w));
+            });
+            a.setContentView(outer);
             styleWindow(a, PAGE);
         }
+
+        /** Two columns, when the window has room for them. */
+        Page twoColumns() {
+            two = true;
+            side.setVisibility(View.VISIBLE);
+            int w = bodyWidth;
+            bodyWidth = 0;
+            arrange(w);
+            return this;
+        }
+
+        private void arrange(int window) {
+            if (window <= 0 || window == bodyWidth) return;
+            bodyWidth = window;
+            rail = railView != null && !plain && window >= dp(a, RAIL_FROM);
+            if (railView != null) railView.setVisibility(rail ? View.VISIBLE : View.GONE);
+            // Home has nowhere to go back to; the rail replaces the button on the others.
+            back.setVisibility(rail || railView != null && railView.getTag().equals(NAV_HOME) ? View.GONE : View.VISIBLE);
+
+            int w = window - (rail ? dp(a, RAIL_WIDTH) : 0), margin = dp(a, w >= dp(a, TWO_FROM) ? 28 : 20);
+            boolean beside = two && w >= dp(a, TWO_FROM);
+            int in = Math.max(margin, (w - dp(a, two || rail ? 1160 : 720)) / 2);
+            bar.setPadding(in, dp(a, 10), in, dp(a, 6));
+            body.setPadding(in, 0, in, dp(a, 32));
+            body.setOrientation(beside ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+            int each = beside ? 0 : ViewGroup.LayoutParams.MATCH_PARENT;
+            column.setLayoutParams(new LinearLayout.LayoutParams(each, ViewGroup.LayoutParams.WRAP_CONTENT, beside ? 1 : 0));
+            LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(each, ViewGroup.LayoutParams.WRAP_CONTENT, beside ? 1 : 0);
+            if (beside) sp.leftMargin = dp(a, 24);
+            side.setLayoutParams(sp);
+            if (onArrange != null) onArrange.run();
+        }
+
+        /** For the notice on other devices: nothing to go to. */
+        void hideRail() {
+            plain = true;
+            int w = bodyWidth;
+            bodyWidth = 0;
+            arrange(w);
+        }
+
+        /** The width cards get (px), for those that change their shape with it. */
+        int contentWidth() {
+            return bodyWidth - (rail ? dp(a, RAIL_WIDTH) : 0) - body.getPaddingLeft() - body.getPaddingRight();
+        }
+    }
+
+    /** The rail: the app, its top-level pages, and what the tablet has free. */
+    private static View rail(Activity a, int here) {
+        LinearLayout r = new LinearLayout(a);
+        r.setTag(here);
+        r.setOrientation(LinearLayout.VERTICAL);
+        r.setBackgroundColor(SURFACE);
+        r.setPadding(dp(a, 14), dp(a, 18), dp(a, 14), dp(a, 20));
+
+        LinearLayout brand = new LinearLayout(a);
+        brand.setGravity(Gravity.CENTER_VERTICAL);
+        brand.setPadding(dp(a, 6), 0, 0, dp(a, 22));
+        ImageView logo = new ImageView(a);
+        logo.setImageResource(R.mipmap.ic_launcher);
+        brand.addView(logo, new LinearLayout.LayoutParams(dp(a, 40), dp(a, 40)));
+        TextView name = text(a, a.getString(R.string.app_name), 18, TEXT);
+        name.setTypeface(Typeface.DEFAULT_BOLD);
+        name.setLetterSpacing(-0.01f);
+        name.setPadding(dp(a, 12), 0, 0, 0);
+        brand.addView(name);
+        r.addView(brand);
+
+        railItem(a, r, here, NAV_HOME, R.drawable.ic_display, R.string.home_section_macs, HomeActivity.class);
+        railItem(a, r, here, NAV_SETTINGS, R.drawable.ic_settings, R.string.settings_title, SettingsActivity.class);
+        railItem(a, r, here, NAV_ABOUT, R.drawable.ic_info, R.string.settings_section_about, AboutActivity.class);
+
+        r.addView(new View(a), new LinearLayout.LayoutParams(1, 0, 1));
+        android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+        TextView storage = railFact(a, r, R.string.rail_storage_free), memory = railFact(a, r, R.string.rail_memory_free);
+        Runnable read = () -> {
+            a.getSystemService(android.app.ActivityManager.class).getMemoryInfo(mi);
+            storage.setText(bytes(a.getFilesDir().getUsableSpace()));
+            memory.setText(bytes(mi.availMem));
+        };
+        read.run();
+        // Read again on coming back to the page: a Mac may have run since.
+        r.getViewTreeObserver().addOnWindowFocusChangeListener(focus -> {
+            if (focus) read.run();
+        });
+        return r;
+    }
+
+    private static void railItem(Activity a, LinearLayout rail, int here, int to, int iconRes, int label, Class<? extends Activity> screen) {
+        boolean on = here == to;
+        LinearLayout i = new LinearLayout(a);
+        i.setGravity(Gravity.CENTER_VERTICAL);
+        i.setPadding(dp(a, 14), 0, dp(a, 14), 0);
+        i.setBackground(on ? round(SELECTED, R_BUTTON) : rippleRound(SURFACE, RIPPLE_LIGHT, R_BUTTON));
+        i.setSelected(on);
+        ImageView iv = icon(a, iconRes, 20, on ? TEXT : DIM);
+        i.addView(iv);
+        TextView t = text(a, a.getString(label), 15, on ? TEXT : DIM);
+        t.setTypeface(MEDIUM);
+        t.setSingleLine(true);
+        t.setPadding(dp(a, 14), 0, 0, 0);
+        i.addView(t);
+        if (!on) i.setOnClickListener(v -> {
+            // Home is a single task: starting it closes what is over it. The others replace each other over Home.
+            a.startActivity(new android.content.Intent(a, screen));
+            if (here != NAV_HOME && to != NAV_HOME) a.finish();
+            a.overridePendingTransition(0, 0);
+        });
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(a, 50));
+        p.bottomMargin = dp(a, 6);
+        rail.addView(i, p);
+    }
+
+    private static TextView railFact(Activity a, LinearLayout rail, int label) {
+        LinearLayout f = new LinearLayout(a);
+        f.setPadding(dp(a, 8), dp(a, 5), dp(a, 8), 0);
+        f.addView(text(a, a.getString(label), 12, FAINT), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView v = tnum(text(a, "", 12, DIM));
+        f.addView(v);
+        rail.addView(f);
+        return v;
+    }
+
+    /** A view in a tablet's frame, as the icon draws one. */
+    static FrameLayout framed(Context c, View screen) {
+        FrameLayout f = new FrameLayout(c);
+        int edge = dp(c, 7);
+        f.setPadding(edge, edge, edge, edge);
+        f.setBackground(round(dark ? 0xffe9eaf6 : 0xff23264a, 20));
+        screen.setBackground(round(CARD_ALT, 14));
+        screen.setClipToOutline(true);
+        f.addView(screen, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return f;
+    }
+
+    /** A small label over a value, for a Mac's figures. */
+    static LinearLayout fact(Context c, String label, String value) {
+        LinearLayout f = new LinearLayout(c);
+        f.setOrientation(LinearLayout.VERTICAL);
+        f.setPadding(dp(c, 14), dp(c, 10), dp(c, 14), dp(c, 11));
+        f.setBackground(round(CARD_ALT, R_BUTTON));
+        f.addView(text(c, label, 12, DIM));
+        TextView v = tnum(text(c, value, 15, TEXT));
+        v.setTypeface(MEDIUM);
+        v.setMaxLines(2);
+        v.setEllipsize(TextUtils.TruncateAt.END);
+        f.addView(v);
+        return f;
     }
 
     static TextView text(Context c, String s, float sp, int color) {
@@ -375,9 +500,9 @@ final class Ui {
 
     /** A section's label, over its card. */
     static TextView heading(Context c, String s) {
-        TextView t = text(c, s, 13.5f, DIM);
+        TextView t = text(c, s, 15, TEXT);
         t.setTypeface(MEDIUM);
-        t.setPadding(dp(c, 6), dp(c, 24), dp(c, 6), dp(c, 9));
+        t.setPadding(dp(c, 6), dp(c, 18), dp(c, 6), dp(c, 10));
         return t;
     }
 
@@ -387,7 +512,7 @@ final class Ui {
         l.setOrientation(LinearLayout.VERTICAL);
         l.setBackground(round(SURFACE, R_CARD));
         l.setClipToOutline(true);
-        l.setPadding(dp(c, 16), dp(c, 2), dp(c, 16), dp(c, 2));
+        l.setPadding(dp(c, 18), dp(c, 4), dp(c, 18), dp(c, 4));
         l.setTag(CARD_TAG);
         return l;
     }
@@ -402,7 +527,7 @@ final class Ui {
             section.addView(row);
             return;
         }
-        int in = dp(c, 16);
+        int in = dp(c, 18);
         row.setPadding(row.getPaddingLeft() + in, row.getPaddingTop(), row.getPaddingRight() + in, row.getPaddingBottom());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.leftMargin = -in;
@@ -784,7 +909,7 @@ final class Ui {
         return button(c, 0, s, color, click);
     }
 
-    /** Text on a fill: the coral's own, dark on a light fill, white on a dark or strong one. */
+    /** Text on a fill: the main action's own, dark on a light fill, white on a dark or strong one. */
     static int onColor(int fill) {
         if (fill == PRIMARY_BG) return PRIMARY_FG;
         return Color.luminance(fill) > 0.5f ? 0xff171a26 : 0xffffffff;
@@ -796,8 +921,8 @@ final class Ui {
         TextView b = text(c, s, 14.5f, fg);
         b.setTypeface(MEDIUM);
         b.setGravity(Gravity.CENTER);
-        b.setPadding(dp(c, 20), dp(c, 15), dp(c, 20), dp(c, 15));
-        b.setBackground(rippleRound(color, rip, R_BUTTON));
+        b.setPadding(dp(c, 24), dp(c, 15), dp(c, 24), dp(c, 15));
+        b.setBackground(rippleRound(color, rip, PILL));
         if (iconRes != 0) setCenteredIconText(c, b, iconRes, s, 17, fg);
         b.setOnClickListener(click);
         return b;
@@ -929,7 +1054,7 @@ final class Ui {
         Window w = d.getWindow();
         if (w != null) {
             w.setBackgroundDrawableResource(android.R.color.transparent);
-            int width = Math.min(dp(a, 380), a.getResources().getDisplayMetrics().widthPixels);
+            int width = Math.min(dp(a, 460), a.getResources().getDisplayMetrics().widthPixels);
             w.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
         }
         d.show();

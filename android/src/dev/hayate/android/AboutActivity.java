@@ -19,7 +19,7 @@ public final class AboutActivity extends Activity {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
-        Ui.Page page = new Ui.Page(this, getString(R.string.about_title), null, true);
+        Ui.Page page = new Ui.Page(this, getString(R.string.about_title), null, Ui.NAV_ABOUT).twoColumns();
         LinearLayout col = page.column;
 
         // The app: icon, name, version.
@@ -44,8 +44,6 @@ public final class AboutActivity extends Activity {
         head.addView(tag);
         col.addView(head, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        RestoreImages.addSection(this, col);
-
         // Who makes it, and where its source is.
         col.addView(Ui.heading(this, getString(R.string.about_section_info)));
         LinearLayout info = Ui.card(this);
@@ -66,6 +64,7 @@ public final class AboutActivity extends Activity {
         cp.topMargin = Ui.dp(this, 12);
         col.addView(check, cp);
 
+        col = page.side;
         col.addView(Ui.heading(this, getString(R.string.about_section_parts)));
         LinearLayout parts = Ui.card(this);
         Ui.addRow(parts, link(R.string.about_engine, "https://github.com/ushiushim0/hamachi-engine/tree/hamachi"));
@@ -80,6 +79,8 @@ public final class AboutActivity extends Activity {
             shareAfter = false;
             diagnose();
         }
+
+        RestoreImages.addSection(this, col);
 
         TextView legal = Ui.text(this, getString(R.string.about_legal), 12, Ui.FAINT);
         legal.setPadding(Ui.dp(this, 6), Ui.dp(this, 18), Ui.dp(this, 6), 0);

@@ -288,4 +288,11 @@
     <string name="dialog_discard_suspended_title">要丢弃挂起状态吗？</string>
     <string name="dialog_discard_suspended_message">下次将会正常启动 Mac。macOS 中未保存的数据将会丢失。</string>
     <string name="dialog_discard">丢弃</string>
+    <string name="rail_storage_free">可用存储</string>
+    <string name="rail_memory_free">可用内存</string>
+    <string name="fact_memory">内存</string>
+    <string name="fact_cpu">CPU</string>
+    <string name="fact_screen">屏幕</string>
+    <string name="home_first_title">创建第一台 Mac</string>
+    <string name="home_first_body">macOS 直接从 Apple 下载。安装需要一小时以上，并需要约 45 GB 可用空间。请保持充电。</string>
 </resources>

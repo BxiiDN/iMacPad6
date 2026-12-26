@@ -298,4 +298,11 @@
     <string name="settings_big_cores">Fast CPU cores only</string>
     <string name="settings_big_cores_note">Runs macOS on the four fast cores (Cortex-A77), not on the slow ones. Turn it off to compare.</string>
     <string name="settings_storage_memory_note">Keeps the Mac\'s memory in a file on the tablet\'s storage when Android has little memory free at the start. Android is then less likely to close iMacPad6, but the Mac is slower and more is written to storage. Off: always real memory, which is faster but may be closed. Takes effect at the next start.</string>
+    <string name="rail_storage_free">Free storage</string>
+    <string name="rail_memory_free">Free memory</string>
+    <string name="fact_memory">Memory</string>
+    <string name="fact_cpu">CPU</string>
+    <string name="fact_screen">Screen</string>
+    <string name="home_first_title">Set up your first Mac</string>
+    <string name="home_first_body">macOS comes straight from Apple. Installing takes about an hour or more and about 45 GB of free storage. Keep the tablet charging.</string>
 </resources>

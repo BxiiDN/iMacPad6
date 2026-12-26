@@ -288,4 +288,11 @@
     <string name="dialog_discard_suspended_title">中断した状態を破棄しますか？</string>
     <string name="dialog_discard_suspended_message">次回は通常起動します。macOS の未保存データは失われます。</string>
     <string name="dialog_discard">破棄</string>
+    <string name="rail_storage_free">空き容量</string>
+    <string name="rail_memory_free">空きメモリ</string>
+    <string name="fact_memory">メモリ</string>
+    <string name="fact_cpu">CPU</string>
+    <string name="fact_screen">画面</string>
+    <string name="home_first_title">最初の Mac を作成</string>
+    <string name="home_first_body">macOS は Apple から直接ダウンロードします。インストールには 1 時間以上かかり、約 45 GB の空き容量が必要です。充電しながら行ってください。</string>
 </resources>

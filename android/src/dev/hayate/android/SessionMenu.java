@@ -15,15 +15,13 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /**
- * The running Mac's session panel: flat sharp charcoal surface with borderless monochrome tiles
- * and hairline-separated power controls.
+ * The running Mac's session panel: tiles for input and settings, then the power controls.
  */
 final class SessionMenu {
     interface Actions {
         void keyboard();
 
         void keyBar();
-
 
         void touchMode();
 
@@ -111,7 +109,7 @@ final class SessionMenu {
         tiles2.addView(tile(R.drawable.ic_settings, a.getString(R.string.menu_settings), Ui.TEXT, v -> {
             hide();
             act.settings();
-        }), tileParams(true));
+        }), tileParams(false));
         tiles2.addView(tile(R.drawable.ic_home, a.getString(R.string.menu_home), Ui.TEXT, v -> {
             hide();
             act.home();
@@ -148,7 +146,7 @@ final class SessionMenu {
         box.setVerticalScrollBarEnabled(false);
         box.setOverScrollMode(View.OVER_SCROLL_NEVER);
         box.addView(panel);
-        int w = Math.min(Ui.dp(a, 356), root.getWidth() - Ui.dp(a, 24));
+        int w = Math.min(Ui.dp(a, 392), root.getWidth() - Ui.dp(a, 24));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.END);
         lp.setMargins(Ui.dp(a, 12), Ui.dp(a, 12), Ui.dp(a, 14), Ui.dp(a, 62) + above);
         shade.addView(box, lp);

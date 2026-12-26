@@ -165,7 +165,7 @@ public final class NewMacActivity extends Activity {
         int savedScrollY = currentPage != null ? currentPage.scroll.getScrollY() : 0;
         onChooser = true;
         if (series.isEmpty()) {
-            currentPage = new Ui.Page(this, getString(R.string.new_title), null, true);
+            currentPage = new Ui.Page(this, getString(R.string.new_title), null, Ui.NAV_NONE).twoColumns();
             currentPage.column.addView(Ui.text(this, getString(R.string.err_no_catalog), 15, Ui.BAD));
             return;
         }
@@ -183,7 +183,7 @@ public final class NewMacActivity extends Activity {
             for (Catalog.Release r : chosenSeries.releases) if (r.build.equals(build)) chosen = r;
             if (chosen == null) chosen = chosenSeries.preferred();
         }
-        currentPage = new Ui.Page(this, getString(R.string.new_title), null, true);
+        currentPage = new Ui.Page(this, getString(R.string.new_title), null, Ui.NAV_NONE).twoColumns();
         LinearLayout col = currentPage.column;
         if (vkTooOld) {
             // Say it before the hour-long install: macOS installs and runs, but shows nothing.
@@ -199,7 +199,7 @@ public final class NewMacActivity extends Activity {
         HorizontalScrollView strip = new HorizontalScrollView(this);
         strip.setHorizontalScrollBarEnabled(false);
         LinearLayout tiles = new LinearLayout(this);
-        tiles.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 8));
+        tiles.setPadding(0, 0, 0, Ui.dp(this, 8));
         strip.addView(tiles);
         for (Catalog.Series s : series) {
             LinearLayout t = new LinearLayout(this);
@@ -235,17 +235,16 @@ public final class NewMacActivity extends Activity {
         // Selected series details (flat, hairline-delimited)
         LinearLayout detailSec = new LinearLayout(this);
         detailSec.setOrientation(LinearLayout.VERTICAL);
-        detailSec.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 14));
+        detailSec.setPadding(Ui.dp(this, 18), Ui.dp(this, 18), Ui.dp(this, 18), Ui.dp(this, 16));
+        detailSec.setBackground(Ui.round(Ui.SURFACE, Ui.R_CARD));
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
         SeriesArt screenArt = new SeriesArt(this, chosenSeries.major, true);
-        screenArt.setBackground(Ui.round(Ui.CARD_ALT, 10));
-        screenArt.setClipToOutline(true);
-        head.addView(screenArt, new LinearLayout.LayoutParams(Ui.dp(this, 96), Ui.dp(this, 60)));
+        head.addView(Ui.framed(this, screenArt), new LinearLayout.LayoutParams(Ui.dp(this, 208), ViewGroup.LayoutParams.WRAP_CONTENT));
         LinearLayout names = new LinearLayout(this);
         names.setOrientation(LinearLayout.VERTICAL);
-        names.setPadding(Ui.dp(this, 14), 0, 0, 0);
-        TextView sname = Ui.text(this, chosenSeries.name(), 18, Ui.TEXT);
+        names.setPadding(Ui.dp(this, 20), 0, 0, 0);
+        TextView sname = Ui.text(this, chosenSeries.name(), 22, Ui.TEXT);
         sname.setTypeface(Typeface.DEFAULT_BOLD);
         names.addView(sname);
         names.addView(Ui.tnum(Ui.text(this, getString(R.string.new_versions_count, chosenSeries.releases.size()), 12.5f, Ui.DIM)));
@@ -265,7 +264,7 @@ public final class NewMacActivity extends Activity {
             chip.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 12), Ui.dp(this, 8));
             chip.setBackground(on
                 ? Ui.rippleRound(Ui.SELECTED, Ui.RIPPLE_LIGHT, Ui.PILL)
-                : Ui.rippleRound(Ui.SURFACE, Ui.RIPPLE_LIGHT, Ui.PILL));
+                : Ui.rippleRound(Ui.CARD_ALT, Ui.RIPPLE_LIGHT, Ui.PILL));
             if (tested) {
                 Ui.setLeadingIcon(this, chip, R.drawable.ic_check, 13, Ui.GOOD, 5);
             }
@@ -280,7 +279,7 @@ public final class NewMacActivity extends Activity {
         }
         LinearLayout.LayoutParams vsp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        vsp.topMargin = Ui.dp(this, 12);
+        vsp.topMargin = Ui.dp(this, 18);
         detailSec.addView(vs, vsp);
 
         LinearLayout metaLine = new LinearLayout(this);
@@ -296,9 +295,12 @@ public final class NewMacActivity extends Activity {
         slp.leftMargin = Ui.dp(this, 10);
         metaLine.addView(status, slp);
         detailSec.addView(metaLine);
-        col.addView(detailSec);
+        LinearLayout.LayoutParams dsp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dsp.topMargin = Ui.dp(this, 6);
+        col.addView(detailSec, dsp);
 
         // Machine config form
+        col = currentPage.side;
         col.addView(Ui.heading(this, getString(R.string.new_section_mac)));
         LinearLayout form = Ui.card(this);
         EditText name = Ui.field(this, nameValue, getString(R.string.settings_name_hint));
@@ -398,17 +400,21 @@ public final class NewMacActivity extends Activity {
         doneShown = false;
         Job j = job;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        currentPage = new Ui.Page(this, getString(R.string.inst_title), getString(R.string.inst_subtitle, j.release.name(), j.name), true);
+        currentPage = new Ui.Page(this, getString(R.string.inst_title), getString(R.string.inst_subtitle, j.release.name(), j.name), Ui.NAV_NONE).twoColumns();
         LinearLayout col = currentPage.column;
 
-        LinearLayout top = new LinearLayout(this);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setPadding(0, Ui.dp(this, 16), 0, Ui.dp(this, 6));
-        top.addView(new SeriesArt(this, j.release.major, false), new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
-        headline = Ui.tnum(Ui.text(this, "", 14, Ui.DIM));
-        headline.setPadding(Ui.dp(this, 12), 0, 0, 0);
-        top.addView(headline, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        col.addView(top);
+        SeriesArt art = new SeriesArt(this, j.release.major, true);
+        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ap.topMargin = Ui.dp(this, 14);
+        col.addView(Ui.framed(this, art), ap);
+        headline = Ui.tnum(Ui.text(this, "", 17, Ui.TEXT));
+        headline.setTypeface(Ui.medium());
+        headline.setPadding(Ui.dp(this, 4), Ui.dp(this, 18), 0, Ui.dp(this, 4));
+        col.addView(headline);
+        TextView keepOpen = Ui.text(this, getString(R.string.inst_keep_open), 13.5f, Ui.DIM);
+        keepOpen.setPadding(Ui.dp(this, 4), 0, 0, 0);
+        col.addView(keepOpen);
+        col = currentPage.side;
 
         String[] titles = {getString(R.string.stage_download), getString(R.string.stage_prepare), getString(R.string.stage_write),
             getString(R.string.stage_finish)};
@@ -472,7 +478,7 @@ public final class NewMacActivity extends Activity {
         }
         LinearLayout.LayoutParams ssp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        ssp.topMargin = Ui.dp(this, 12);
+        ssp.topMargin = Ui.dp(this, 14);
         col.addView(stagesSec, ssp);
 
         doneBox = new LinearLayout(this);

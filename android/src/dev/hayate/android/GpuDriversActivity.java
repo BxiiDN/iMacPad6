@@ -46,7 +46,7 @@ public final class GpuDriversActivity extends Activity {
         String dir = getIntent().getStringExtra("dir");
         mac = dir != null ? Machines.load(this, new File(dir)) : null; // null: before the first Mac, whose driver this will be
 
-        page = new Ui.Page(this, getString(R.string.gpu_title), getString(R.string.gpu_subtitle_unknown), true);
+        page = new Ui.Page(this, getString(R.string.gpu_title), getString(R.string.gpu_subtitle_unknown), Ui.NAV_NONE).twoColumns();
         LinearLayout col = page.column;
 
         warnBox = new LinearLayout(this);
@@ -65,6 +65,7 @@ public final class GpuDriversActivity extends Activity {
         col.addView(installedSec);
 
         // Online drivers section
+        col = page.side;
         LinearLayout onlineHead = sectionHeader(getString(R.string.gpu_section_online));
         refreshBtn = Ui.pill(this, R.drawable.ic_refresh, getString(R.string.gpu_refresh), false, v -> loadOnline(true));
         refreshBtn.setTextSize(12.5f);
@@ -84,9 +85,7 @@ public final class GpuDriversActivity extends Activity {
             main.post(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 gpu = detected;
-                if (page.subtitleView != null) {
-                    page.subtitleView.setText(gpu.deviceName + " · Vulkan " + gpu.apiVersion);
-                }
+                page.subtitleView.setText(gpu.deviceName + " · Vulkan " + gpu.apiVersion);
                 refreshInstalled();
                 loadOnline(false);
             });
@@ -97,7 +96,8 @@ public final class GpuDriversActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, Ui.dp(this, 18), 0, Ui.dp(this, 8));
+        row.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 8));
+        row.setMinimumHeight(Ui.dp(this, 56));
         TextView h = Ui.heading(this, label);
         h.setPadding(Ui.dp(this, 6), 0, Ui.dp(this, 6), 0);
         row.addView(h, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
