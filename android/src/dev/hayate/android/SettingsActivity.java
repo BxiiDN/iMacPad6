@@ -29,11 +29,13 @@ public final class SettingsActivity extends Activity {
             });
         col.addView(look);
 
-        // About, where the rail does not have it.
+        // iPadOS and About, where the rail does not have them.
         LinearLayout aboutBox = new LinearLayout(this);
         aboutBox.setOrientation(LinearLayout.VERTICAL);
         aboutBox.addView(Ui.heading(this, getString(R.string.settings_section_about)));
         LinearLayout about = Ui.card(this);
+        Ui.addRow(about, Ui.iconRow(this, 0, getString(R.string.ipad_title), null, Ui.TEXT, true,
+            v -> startActivity(new Intent(this, IpadActivity.class))));
         Ui.addRow(about, Ui.iconRow(this, 0, getString(R.string.about_title), versionName(), Ui.TEXT, true,
             v -> startActivity(new Intent(this, AboutActivity.class))));
         aboutBox.addView(about);

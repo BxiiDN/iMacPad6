@@ -240,7 +240,7 @@ final class Ui {
     }
 
     /** Where a page is in the rail; NAV_NONE: a page of its own, with a back button and no rail. */
-    static final int NAV_NONE = 0, NAV_HOME = 1, NAV_SETTINGS = 2, NAV_ABOUT = 3;
+    static final int NAV_NONE = 0, NAV_HOME = 1, NAV_SETTINGS = 2, NAV_ABOUT = 3, NAV_IPAD = 4;
 
     /**
      * A screen: the rail (top-level pages, when there is room), a title bar with a place for actions, and a scrolling body of
@@ -408,6 +408,7 @@ final class Ui {
         r.addView(brand);
 
         railItem(a, r, here, NAV_HOME, R.drawable.ic_display, R.string.home_section_macs, HomeActivity.class);
+        railItem(a, r, here, NAV_IPAD, R.drawable.ic_ipad, R.string.ipad_nav, IpadActivity.class);
         railItem(a, r, here, NAV_SETTINGS, R.drawable.ic_settings, R.string.settings_title, SettingsActivity.class);
         railItem(a, r, here, NAV_ABOUT, R.drawable.ic_info, R.string.settings_section_about, AboutActivity.class);
 
@@ -440,7 +441,8 @@ final class Ui {
         t.setTypeface(MEDIUM);
         t.setSingleLine(true);
         t.setPadding(dp(a, 14), 0, 0, 0);
-        i.addView(t);
+        i.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        if (to == NAV_IPAD) i.addView(statusTag(a, a.getString(R.string.ipad_tag), WARN));
         if (!on) i.setOnClickListener(v -> {
             // Home is a single task: starting it closes what is over it. The others replace each other over Home.
             a.startActivity(new android.content.Intent(a, screen));

@@ -763,6 +763,11 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             }
 
             @Override
+            public void typeCopied() {
+                MainActivity.this.typeCopied();
+            }
+
+            @Override
             public void suspend() {
                 MainActivity.this.suspend();
             }
@@ -785,6 +790,49 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                     getString(R.string.dialog_cancel));
             }
         });
+    }
+
+    /** One key at a time: the Mac's keyboard keeps few keys, and drops the oldest when it cannot follow. */
+    private static final int TYPE_MS = 25, TYPE_MAX = 2000;
+    private String typing;
+    private int typed;
+    private final Runnable typeNext = new Runnable() {
+        @Override
+        public void run() {
+            if (typing == null) return;
+            if (typed >= typing.length() || !Native.running()) {
+                stopTyping();
+                return;
+            }
+            Keys.type(typing.charAt(typed++));
+            main.postDelayed(this, TYPE_MS);
+        }
+    };
+
+    private void stopTyping() {
+        typing = null;
+        main.removeCallbacks(typeNext);
+    }
+
+    /** Types the text copied on the tablet into the Mac, without its last line end: Return is the user's to press. */
+    private void typeCopied() {
+        stopTyping();
+        android.content.ClipData clip = getSystemService(android.content.ClipboardManager.class).getPrimaryClip();
+        CharSequence copied = clip != null && clip.getItemCount() > 0 ? clip.getItemAt(0).coerceToText(this) : null;
+        String text = copied != null ? copied.toString().replace("\r\n", "\n").replaceAll("\\s+$", "") : "";
+        String say = null;
+        StringBuilder can = new StringBuilder();
+        for (int i = 0; i < text.length(); i++) if (Keys.has(text.charAt(i))) can.append(text.charAt(i));
+        if (text.isEmpty()) say = getString(R.string.type_nothing);
+        else if (text.length() > TYPE_MAX) say = getString(R.string.type_too_long, TYPE_MAX);
+        else if (can.length() < text.length()) say = getString(R.string.type_skipped, text.length() - can.length());
+        if (say != null) android.widget.Toast.makeText(this, say, android.widget.Toast.LENGTH_LONG).show();
+        if (text.length() > TYPE_MAX || can.length() == 0) return;
+        Keys.sticky.clear(); // a held Command would make the first letter a shortcut
+        if (Keys.stickyChanged != null) Keys.stickyChanged.run();
+        typing = can.toString();
+        typed = 0;
+        typeNext.run();
     }
 
     @Override
@@ -905,6 +953,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     @Override
     protected void onPause() {
         super.onPause();
+        stopTyping();
         hud.configure(false, 0, 0, null);
     }
 

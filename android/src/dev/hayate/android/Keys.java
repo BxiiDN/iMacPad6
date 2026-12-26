@@ -81,6 +81,11 @@ final class Keys {
         30, 48, 46, 32, 18, 33, 34, 35, 23, 36, 37, 38, 50, 49, 24, 25, 16, 19, 31, 20, 22, 47, 17, 45, 21, 44,
         2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 26, 27, 43, 39, 40, 51, 52, 53, 41};
 
+    /** Whether {@link #type} has a key for it. */
+    static boolean has(char c) {
+        return c == '\n' || PLAIN.indexOf(c) >= 0 || SHIFTED.indexOf(c) >= 0;
+    }
+
     /** Types one character: its key, with Shift where the US layout needs it. False if it has none. */
     static boolean type(char c) {
         if (c == '\n') {

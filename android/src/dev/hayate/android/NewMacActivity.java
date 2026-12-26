@@ -77,6 +77,9 @@ public final class NewMacActivity extends Activity {
 
     static volatile Job job;
 
+    /** Asks for a Mac with room for Xcode and the iPad simulator (IpadActivity). */
+    static final String FOR_IPAD = "ipad";
+
     private final Handler main = new Handler(Looper.getMainLooper());
     private List<Catalog.Series> series;
     private Catalog.Series chosenSeries;
@@ -107,14 +110,18 @@ public final class NewMacActivity extends Activity {
             return;
         }
         if (Native.state() != Native.NOT_STARTED) {
-            startActivity(new Intent(this, NewMacActivity.class));
+            startActivity(new Intent(this, NewMacActivity.class).putExtra(FOR_IPAD, forIpad()));
             finish();
             android.os.Process.killProcess(android.os.Process.myPid());
             return;
         }
         series = Catalog.load(this);
         ramMb = Machines.defaultRamMb(this);
-        nameValue = uniqueName();
+        nameValue = uniqueName(forIpad() ? "Mac iPadOS" : "Mac");
+        if (forIpad()) { // the disk grows with what is in it; memory up to where it still works with care
+            diskIndex = 3;
+            ramMb = Machines.cautionRamMb(this);
+        }
         chooser();
         if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) debugInstall(getIntent());
         Context app = getApplicationContext();
@@ -165,7 +172,7 @@ public final class NewMacActivity extends Activity {
         int savedScrollY = currentPage != null ? currentPage.scroll.getScrollY() : 0;
         onChooser = true;
         if (series.isEmpty()) {
-            currentPage = new Ui.Page(this, getString(R.string.new_title), null, Ui.NAV_NONE).twoColumns();
+            currentPage = new Ui.Page(this, getString(R.string.new_title), forIpad() ? getString(R.string.ipad_new_subtitle) : null, Ui.NAV_NONE).twoColumns();
             currentPage.column.addView(Ui.text(this, getString(R.string.err_no_catalog), 15, Ui.BAD));
             return;
         }
@@ -183,7 +190,7 @@ public final class NewMacActivity extends Activity {
             for (Catalog.Release r : chosenSeries.releases) if (r.build.equals(build)) chosen = r;
             if (chosen == null) chosen = chosenSeries.preferred();
         }
-        currentPage = new Ui.Page(this, getString(R.string.new_title), null, Ui.NAV_NONE).twoColumns();
+        currentPage = new Ui.Page(this, getString(R.string.new_title), forIpad() ? getString(R.string.ipad_new_subtitle) : null, Ui.NAV_NONE).twoColumns();
         LinearLayout col = currentPage.column;
         if (vkTooOld) {
             // Say it before the hour-long install: macOS installs and runs, but shows nothing.
@@ -337,11 +344,15 @@ public final class NewMacActivity extends Activity {
         }
     }
 
-    private String uniqueName() {
+    private boolean forIpad() {
+        return getIntent() != null && getIntent().getBooleanExtra(FOR_IPAD, false);
+    }
+
+    private String uniqueName(String base) {
         java.util.Set<String> names = new java.util.HashSet<>();
         for (Machines.Mac m : Machines.all(this)) names.add(m.name);
-        String n = "Mac";
-        for (int i = 2; names.contains(n); i++) n = "Mac " + i;
+        String n = base;
+        for (int i = 2; names.contains(n); i++) n = base + " " + i;
         return n;
     }
 

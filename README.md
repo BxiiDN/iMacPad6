@@ -32,6 +32,16 @@ Ukuran layar tetap, jadi pilihan "layar adaptif" dan "Paskan layar" dihapus.
 2. Ketuk **New Mac**. Bila muncul peringatan driver, ketuk **Choose a GPU driver** dan unduh yang bertanda **Recommended**. Tanpa Turnip layar Mac tetap hitam, karena driver bawaan hanya Vulkan 1.1.
 3. Pilih versi macOS, lalu mulai. Hamachi-emu mencatat sekitar satu jam di ponsel kelas atas; di Pad 6 bisa lebih lama. Biarkan aplikasi terbuka dan tablet diisi daya.
 
+## iPadOS (eksperimental)
+
+Buka **iPadOS** di bilah kiri (saat tablet tegak: ikon Settings, lalu **iPadOS (experimental)**).
+
+iPadOS tidak bisa dipasang sendiri seperti macOS, karena berkas iPadOS dari Apple tidak berisi kernel dan bootloader untuk mesin virtual. Yang tersedia adalah iPad di **Simulator Xcode**, di dalam Mac: bisa untuk Safari, Settings, dan aplikasi buatan sendiri. Tidak ada App Store.
+
+- Butuh macOS 26.6 ke atas, disk Mac 96 GB atau lebih, dan sekitar 60 GB penyimpanan kosong (perkiraan). Halaman itu memeriksanya dan membuatkan Mac yang cocok.
+- Perintahnya tinggal disalin di halaman itu, lalu di dalam Mac pilih **Type copied text** pada menu kanan bawah.
+- Belum pernah dicoba di Pad 6 asli. Kemungkinan sangat lambat, dan bisa saja tidak mau menyala, terutama di versi 6 GB.
+
 ## Agar lebih ringan
 
 - **Pakai Suspend, jangan Shut Down.** Setiap kali menyala, macOS mengerjakan tugas latar beberapa menit.

@@ -29,6 +29,9 @@ final class SessionMenu {
 
         void home();
 
+        /** Types what was copied on the tablet, as keys (there is no shared clipboard). */
+        void typeCopied();
+
         void suspend();
 
         void shutDown();
@@ -113,6 +116,10 @@ final class SessionMenu {
         tiles2.addView(tile(R.drawable.ic_home, a.getString(R.string.menu_home), Ui.TEXT, v -> {
             hide();
             act.home();
+        }), tileParams(true));
+        if (running) tiles2.addView(tile(R.drawable.ic_paste, a.getString(R.string.menu_type_copied), Ui.TEXT, v -> {
+            hide();
+            act.typeCopied();
         }), tileParams(true));
         panel.addView(tiles2);
 
