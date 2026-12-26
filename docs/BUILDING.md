@@ -1,6 +1,6 @@
-# Building Hamachi
+# Building Hamachi-emu
 
-Hamachi is built on Windows (PowerShell and Git Bash), without Gradle. The APK holds three parts:
+Hamachi-emu is built on Windows (PowerShell and Git Bash), without Gradle. The APK holds three parts:
 
 | Part | Built from | Output |
 | --- | --- | --- |
@@ -30,7 +30,7 @@ git clone --recursive -b hamachi https://github.com/ushiushim0/hamachi-engine.gi
    cargo rustc --release --target aarch64-linux-android -p hayate-pvg --crate-type staticlib
    ```
 
-3. The engine, in `hamachi-engine` from Git Bash (the first line once: Hamachi's fixes to linkernsbypass):
+3. The engine, in `hamachi-engine` from Git Bash (the first line once: Hamachi-emu's fixes to linkernsbypass):
 
    ```sh
    git -C android/third_party/libadrenotools/lib/linkernsbypass apply ../../../linkernsbypass.patch
