@@ -44,11 +44,7 @@ public final class GpuDriversActivity extends Activity {
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         String dir = getIntent().getStringExtra("dir");
-        if (dir == null) {
-            finish();
-            return;
-        }
-        mac = Machines.load(this, new File(dir));
+        mac = dir != null ? Machines.load(this, new File(dir)) : null; // null: before the first Mac, whose driver this will be
 
         page = new Ui.Page(this, getString(R.string.gpu_title), getString(R.string.gpu_subtitle_unknown), true);
         LinearLayout col = page.column;
@@ -122,7 +118,8 @@ public final class GpuDriversActivity extends Activity {
 
     private void refreshInstalled() {
         installedSec.removeAllViews();
-        boolean defaultActive = mac.gpuDriverId == null || mac.gpuDriverId.isEmpty();
+        String chosen = mac != null ? mac.gpuDriverId : GpuDrivers.resolve(this, "");
+        boolean defaultActive = chosen.isEmpty() || chosen.equals(GpuDrivers.SYSTEM);
         // The warning, while this Mac would draw with the phone's own driver and it is too old.
         warnBox.removeAllViews();
         if (gpu != null && defaultActive && GpuDrivers.systemDriverTooOld()) {
@@ -136,13 +133,13 @@ public final class GpuDriversActivity extends Activity {
                 : gpu.deviceName,
             defaultActive,
             false,
-            v -> selectDriver(""),
+            v -> selectDriver(GpuDrivers.SYSTEM),
             null
         ));
 
         List<GpuDrivers.InstalledDriver> list = GpuDrivers.listInstalled(this);
         for (GpuDrivers.InstalledDriver d : list) {
-            boolean active = d.id.equals(mac.gpuDriverId);
+            boolean active = d.id.equals(chosen);
             String sub = d.libraryName + (d.author != null && !d.author.isEmpty() ? " · " + d.author : "");
             Ui.addRow(installedSec, driverRow(
                 d.displayTitle(),
@@ -207,8 +204,10 @@ public final class GpuDriversActivity extends Activity {
     }
 
     private void selectDriver(String id) {
-        mac.gpuDriverId = id;
-        Machines.save(this, mac);
+        if (mac != null) {
+            mac.gpuDriverId = id;
+            Machines.save(this, mac);
+        } else GpuDrivers.setDefault(this, id);
         refreshInstalled();
     }
 
@@ -217,11 +216,11 @@ public final class GpuDriversActivity extends Activity {
             getString(R.string.gpu_delete),
             getString(R.string.gpu_delete_confirm, d.displayTitle()),
             getString(R.string.gpu_delete), Ui.BAD, () -> {
-                if (d.id.equals(mac.gpuDriverId)) {
-                    mac.gpuDriverId = "";
+                GpuDrivers.deleteDriver(this, d.id);
+                if (mac != null && d.id.equals(mac.gpuDriverId)) {
+                    mac.gpuDriverId = GpuDrivers.resolve(this, "");
                     Machines.save(this, mac);
                 }
-                GpuDrivers.deleteDriver(this, d.id);
                 refreshInstalled();
             },
             getString(R.string.dialog_cancel));
@@ -256,17 +255,12 @@ public final class GpuDriversActivity extends Activity {
     private void loadOnline(boolean forceRefresh) {
         if (gpu == null) return;
         onlineSec.removeAllViews();
-        if (gpu.family == GpuDrivers.GpuFamily.NON_ADRENO) {
-            refreshBtn.setVisibility(View.GONE);
-            onlineStatus.setText(R.string.gpu_online_non_adreno);
-            return;
-        }
         onlineStatus.setText(R.string.gpu_loading);
         refreshBtn.setEnabled(false);
         refreshBtn.setAlpha(0.45f);
         io.execute(() -> {
             try {
-                List<GpuDrivers.OnlineDriver> catalog = GpuDrivers.fetchOnlineCatalog(this, gpu, forceRefresh);
+                List<GpuDrivers.OnlineDriver> catalog = GpuDrivers.fetchOnlineCatalog(this, forceRefresh);
                 main.post(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     refreshBtn.setEnabled(true);

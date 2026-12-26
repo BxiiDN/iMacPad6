@@ -1,6 +1,6 @@
 # Copy to .cargo/config.toml and point the linker at your Android NDK r28c:
 [target.aarch64-linux-android]
-linker = "<ANDROID_NDK_HOME>/toolchains/llvm/prebuilt/windows-x86_64/bin/aarch64-linux-android30-clang.cmd"
+linker = "<ANDROID_NDK_HOME>/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android30-clang"
 
 # Optional: a local metal2vulkan checkout (its hamachi branch) instead of fetching it
 # [patch."https://github.com/ushiushim0/metal2vulkan"]

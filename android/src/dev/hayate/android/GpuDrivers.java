@@ -30,8 +30,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -40,27 +38,18 @@ import java.util.zip.ZipInputStream;
  * drivers, and standalone .so files), GPU hardware detection, and online GitHub release discovery.
  */
 final class GpuDrivers {
-    enum GpuFamily {
-        ADRENO_8XX,
-        ADRENO_7XX,
-        ADRENO_6XX,
-        ADRENO_OTHER,
-        NON_ADRENO
-    }
-
     static final class GpuInfo {
         final String deviceName;
         final String vendorId;
         final String apiVersion;
-        final GpuFamily family;
-        final int adrenoModel;
+        /** The Pad 6's own GPU answered (not a driver that names none). */
+        final boolean adreno650;
 
-        GpuInfo(String deviceName, String vendorId, String apiVersion, GpuFamily family, int adrenoModel) {
+        GpuInfo(String deviceName, String vendorId, String apiVersion, boolean adreno650) {
             this.deviceName = deviceName;
             this.vendorId = vendorId;
             this.apiVersion = apiVersion;
-            this.family = family;
-            this.adrenoModel = adrenoModel;
+            this.adreno650 = adreno650;
         }
     }
 
@@ -146,32 +135,7 @@ final class GpuDrivers {
             if (parts.length >= 2) vendor = parts[1];
             if (parts.length >= 3) api = parts[2];
         }
-        GpuFamily family = GpuFamily.NON_ADRENO;
-        int model = 0;
-        boolean isQualcomm = "0x5143".equalsIgnoreCase(vendor) || name.toLowerCase(Locale.US).contains("adreno");
-        if (isQualcomm) {
-            Matcher m = Pattern.compile("(\\d{3})").matcher(name);
-            if (m.find()) {
-                try {
-                    model = Integer.parseInt(m.group(1));
-                } catch (NumberFormatException ignored) {
-                }
-            }
-            if (model >= 800 && model < 900) family = GpuFamily.ADRENO_8XX;
-            else if (model >= 700 && model < 800) family = GpuFamily.ADRENO_7XX;
-            else if (model >= 600 && model < 700) family = GpuFamily.ADRENO_6XX;
-            else family = GpuFamily.ADRENO_OTHER;
-        }
-        // For testing the warning on a phone whose driver is new enough: a file in the app's own
-        // folder (only `run-as` on a debug build can put it there) names the version to act as.
-        File fake = new File("/data/data/dev.hayate.android/files/debug-vk-api");
-        if (fake.isFile()) {
-            try {
-                api = new String(java.nio.file.Files.readAllBytes(fake.toPath()), java.nio.charset.StandardCharsets.UTF_8).trim();
-            } catch (IOException ignored) {
-            }
-        }
-        g = new GpuInfo(name, vendor, api, family, model);
+        g = new GpuInfo(name, vendor, api, name.contains("650"));
         cachedGpu = g;
         return g;
     }
@@ -207,17 +171,9 @@ final class GpuDrivers {
         return p.length >= 2 ? p[0] + "." + p[1] : g.apiVersion;
     }
 
-    /** Whether this Mac will draw with the phone's own driver, and that driver is too old. */
-    static boolean macCannotDraw(Context c, Machines.Mac mac) {
-        boolean custom = mac.gpuDriverId != null && !mac.gpuDriverId.isEmpty() && envForDriver(c, mac.gpuDriverId) != null;
-        return !custom && systemDriverTooOld();
-    }
-
-    /** The warning's text: what is wrong, and on Adreno the fix (Turnip). */
+    /** The warning's text: what is wrong, and the fix (Turnip). */
     static String tooOldMessage(Context c) {
-        GpuInfo g = detectGpu();
-        boolean adreno = g.family != GpuFamily.NON_ADRENO;
-        return c.getString(adreno ? R.string.vk_old_body_adreno : R.string.vk_old_body_other, shortApi(g));
+        return c.getString(R.string.vk_old_body_adreno, shortApi(detectGpu()));
     }
 
     /** A card with the warning: a title in the warning color, then the text. */
@@ -231,6 +187,34 @@ final class GpuDrivers {
         b.setPadding(0, Ui.dp(c, 6), 0, 0);
         card.addView(b);
         return card;
+    }
+
+    /** A Mac's driver id for the one Android came with, chosen on purpose (Android's own is Vulkan 1.1 on this tablet; another ROM's may not be). */
+    static final String SYSTEM = "system";
+    private static final String DEFAULT_KEY = "defaultGpuDriver";
+
+    /** The driver for the Macs that name none (chosen before the first one is made). */
+    static void setDefault(Context c, String id) {
+        Machines.prefs(c).edit().putString(DEFAULT_KEY, id).commit();
+    }
+
+    /**
+     * The driver a Mac draws with: the one it names while that is installed, else the one chosen before there was a Mac,
+     * else any that is. Xiaomi's own driver only
+     * shows a black screen, so "none chosen" means Turnip as soon as there is one. "" when there is none.
+     */
+    static String resolve(Context c, String id) {
+        for (String want : new String[] {id, Machines.prefs(c).getString(DEFAULT_KEY, "")}) {
+            if (want == null || want.isEmpty()) continue;
+            if (SYSTEM.equals(want) || findInstalled(c, want) != null) return want;
+        }
+        List<InstalledDriver> all = listInstalled(c);
+        return all.isEmpty() ? "" : all.get(0).id;
+    }
+
+    /** Whether a new Mac would show nothing: Android's own driver is too old and no other is installed. Not on the main thread. */
+    static boolean needsDriver(Context c) {
+        return listInstalled(c).isEmpty() && systemDriverTooOld();
     }
 
     static File driversRoot(Context c) {
@@ -477,22 +461,13 @@ final class GpuDrivers {
 
     private static final long CATALOG_CACHE_TTL_MS = 10 * 60 * 1000L;
 
-    static List<OnlineDriver> fetchOnlineCatalog(GpuInfo gpu) throws IOException {
-        return fetchOnlineCatalog(null, gpu, true);
-    }
-
     /**
      * Fetches the latest AdrenoTools/Turnip driver releases concurrently from curated GitHub
-     * repositories, with a 10-minute on-disk cache. Returns empty immediately on non-Adreno GPUs.
+     * repositories, with a 10-minute on-disk cache: only those that drive the Pad 6's Adreno 650.
      */
-    static List<OnlineDriver> fetchOnlineCatalog(Context c, GpuInfo gpu, boolean forceRefresh) throws IOException {
-        if (gpu == null || gpu.family == GpuFamily.NON_ADRENO) {
-            return Collections.emptyList();
-        }
-        File cacheFile = c != null
-            ? new File(c.getCacheDir(), "gpu_catalog_" + gpu.family.name().toLowerCase(Locale.US) + "_" + gpu.adrenoModel + ".json")
-            : null;
-        if (!forceRefresh && cacheFile != null && cacheFile.isFile()
+    static List<OnlineDriver> fetchOnlineCatalog(Context c, boolean forceRefresh) throws IOException {
+        File cacheFile = new File(c.getCacheDir(), "gpu_catalog_650.json");
+        if (!forceRefresh && cacheFile.isFile()
             && (System.currentTimeMillis() - cacheFile.lastModified()) < CATALOG_CACHE_TTL_MS) {
             List<OnlineDriver> cached = readCatalogCache(cacheFile);
             if (cached != null) return cached;
@@ -510,7 +485,7 @@ final class GpuDrivers {
         List<Future<List<OnlineDriver>>> futures = new ArrayList<>();
         try {
             for (final String[] feed : feeds) {
-                futures.add(pool.submit(() -> fetchFeed(gpu, feed[0], Integer.parseInt(feed[1]))));
+                futures.add(pool.submit(() -> fetchFeed(feed[0], Integer.parseInt(feed[1]))));
             }
             List<OnlineDriver> out = new ArrayList<>();
             IOException lastErr = null;
@@ -530,14 +505,14 @@ final class GpuDrivers {
                 if (a.recommended != b.recommended) return a.recommended ? -1 : 1;
                 return a.title.compareToIgnoreCase(b.title);
             });
-            if (cacheFile != null && !out.isEmpty()) writeCatalogCache(cacheFile, out);
+            if (!out.isEmpty()) writeCatalogCache(cacheFile, out);
             return out;
         } finally {
             pool.shutdownNow();
         }
     }
 
-    private static List<OnlineDriver> fetchFeed(GpuInfo gpu, String repo, int perPage) throws IOException {
+    private static List<OnlineDriver> fetchFeed(String repo, int perPage) throws IOException {
         List<OnlineDriver> out = new ArrayList<>();
         String json = httpGetString("https://api.github.com/repos/" + repo + "/releases?per_page=" + perPage);
         try {
@@ -559,8 +534,9 @@ final class GpuDrivers {
                     String digest = a.optString("digest", "");
                     String sha256 = digest.startsWith("sha256:") ? digest.substring(7) : "";
 
-                    boolean rec = isRecommendedFor(gpu, repo, lower);
-                    if (!isRelevantFor(gpu, repo, lower)) continue;
+                    if (!forAdreno650(lower)) continue;
+                    // The newest release's plain build only, so that one package stands out.
+                    boolean rec = i == 0 && repo.equals(RECOMMENDED_FEED) && !lower.contains("patched");
 
                     String id = sanitizeId(repo.replace('/', '_') + "_" + stripExt(assetName));
                     String title = stripExt(assetName).replace('_', ' ');
@@ -616,40 +592,13 @@ final class GpuDrivers {
         }
     }
 
-    private static boolean isRecommendedFor(GpuInfo gpu, String repo, String lowerAsset) {
-        switch (gpu.family) {
-            case ADRENO_8XX:
-                // Adreno 830 / Gen 8 needs A8xx or Mainline Turnip v30+ builds
-                return lowerAsset.contains("a8xx") || lowerAsset.contains("banners-aio")
-                    || repo.equals("whitebelyash/AdrenoToolsDrivers");
-            case ADRENO_7XX:
-                if (lowerAsset.contains("a8xx")) return false;
-                if (gpu.adrenoModel == 710 || gpu.adrenoModel == 720) return lowerAsset.contains("710-720") || lowerAsset.contains("banners-aio");
-                return lowerAsset.contains("banners-aio")
-                    || repo.equals("whitebelyash/AdrenoToolsDrivers")
-                    || (repo.equals("Weab-chan/freedreno_turnip-CI") && !lowerAsset.contains("experimental") && !lowerAsset.contains("8g2"));
-            case ADRENO_6XX:
-                return !lowerAsset.contains("a8xx") && !lowerAsset.contains("710-720") && !lowerAsset.contains("8g2")
-                    && (repo.equals("Weab-chan/freedreno_turnip-CI") || lowerAsset.contains("banners-aio"));
-            case ADRENO_OTHER:
-                return lowerAsset.contains("banners-aio") || repo.equals("whitebelyash/AdrenoToolsDrivers");
-            default:
-                return false;
-        }
-    }
+    /** Released less often than the others, which build whatever Mesa's main branch holds that day. */
+    private static final String RECOMMENDED_FEED = "Weab-chan/freedreno_turnip-CI";
 
-    private static boolean isRelevantFor(GpuInfo gpu, String repo, String lowerAsset) {
-        // Keep the list clean and focused rather than listing 15 noisy variants per release
-        if (repo.equals("The412Banner/Banners-Turnip")) {
-            if (gpu.family == GpuFamily.ADRENO_8XX) {
-                return lowerAsset.contains("a8xx") || lowerAsset.contains("banners-aio");
-            }
-            if (gpu.adrenoModel == 710 || gpu.adrenoModel == 720) {
-                return lowerAsset.contains("710-720") || lowerAsset.contains("banners-aio");
-            }
-            return lowerAsset.contains("banners-aio") || lowerAsset.contains("a8xx")
-                || (!lowerAsset.contains("710-720") && !lowerAsset.contains("8g2"));
-        }
+    /** Turnip builds with Adreno 6xx support; not those for one other GPU, nor Qualcomm's own (for Adreno 7xx). */
+    private static boolean forAdreno650(String lowerAsset) {
+        for (String other : new String[] {"a8xx", "8xx", "710", "720", "8g2", "8gen", "qualcomm"})
+            if (lowerAsset.contains(other)) return false;
         return true;
     }
 
@@ -665,7 +614,7 @@ final class GpuDrivers {
         c.setConnectTimeout(10_000);
         c.setReadTimeout(20_000);
         c.setInstanceFollowRedirects(true);
-        c.setRequestProperty("User-Agent", "Hamachi-Android/1.0");
+        c.setRequestProperty("User-Agent", "iMacPad6-Android/1.0");
         c.setRequestProperty("Accept", "application/vnd.github+json, */*");
         return c;
     }

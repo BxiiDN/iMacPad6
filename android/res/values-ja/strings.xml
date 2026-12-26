@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Hamachi</string>
+    <string name="app_name">iMacPad6</string>
 
     <!-- Home screen -->
     <string name="home_subtitle">この %1$s で動く仮想 Mac</string>
@@ -32,18 +32,11 @@
     <string name="settings_macos_cpus">macOS の CPU コア数</string>
     <string name="settings_cpus_value">%d コア</string>
     <string name="settings_cpus_note">次の起動から反映されます。コアを増やして速くなるのは、macOS 側で同時に動く処理があるときだけです。電池の消費と発熱も増えます。標準は %d です。</string>
-    <string name="settings_cpus_heavy">高負荷：発熱で遅くなったり、不安定になったりする可能性があります。</string>
     <string name="settings_memory_note">この端末のメモリ %1$d GB のうち、Android と GPU の分を残す必要があります。多すぎると Android が Mac を強制終了します。推奨: %2$d GB。</string>
     <string name="settings_section_display">画面</string>
     <string name="settings_resolution">解像度</string>
-    <string name="settings_res_standard">標準</string>
-    <string name="settings_res_sharp">高精細</string>
-    <string name="settings_res_wide">1920 × 1080</string>
-    <string name="settings_adaptive_title">アダプティブ画面サイズ</string>
-    <string name="settings_adaptive_note">画面の回転・折りたたみ・ウィンドウサイズ変更に合わせて macOS の解像度を自動調整します。</string>
     <string name="settings_display_note_base">%1$d × %2$d%3$s。</string>
     <string name="settings_display_note_next_boot"> 次の起動から反映されます。</string>
-    <string name="settings_display_note_adaptive"> ウィンドウサイズに合わせて自動追従します。</string>
     <string name="settings_display_note_sharp"> 文字はくっきりしますが、描画とメモリの負荷が約2倍になります。</string>
     <string name="settings_display_note_standard"> この画面の形に合わせ、1920 × 1080 と同じくらいの負荷です。</string>
 
@@ -59,11 +52,6 @@
     <string name="gpu_title">GPU ドライバ</string>
     <string name="gpu_subtitle_unknown">Vulkan GPU を検出中…</string>
     <string name="gpu_section_hardware">端末の GPU</string>
-    <string name="gpu_hw_adreno_8xx">Adreno 8xx (Gen 8) — A8xx 向け実験的 Turnip およびシステム標準に対応</string>
-    <string name="gpu_hw_adreno_7xx">Adreno 7xx — Mesa Turnip および Qualcomm AdrenoTools ドライバに対応</string>
-    <string name="gpu_hw_adreno_6xx">Adreno 6xx — Mesa Turnip および Qualcomm AdrenoTools ドライバに対応</string>
-    <string name="gpu_hw_adreno_other">Qualcomm Adreno — AdrenoTools ドライバに対応</string>
-    <string name="gpu_hw_non_adreno">非 Adreno GPU — システム標準を推奨します。Turnip は Qualcomm Adreno 専用ですが、単体 .so ドライバのインポートは可能です。</string>
     <string name="gpu_section_installed">インストール済みドライバ</string>
     <string name="gpu_active_badge">使用中</string>
     <string name="gpu_use">使用</string>
@@ -161,7 +149,7 @@
     <string name="images_delete_title">%1$s の復元イメージを削除しますか？</string>
     <string name="images_delete_message">%1$s の空きができます。Mac には影響しません。このバージョンをもう一度インストールするときは、ダウンロードし直します。</string>
     <string name="images_busy">Mac をインストール中です。終わってからもう一度お試しください。</string>
-    <string name="new_note">ディスクは macOS が書き込んだ分だけ使います（インストール直後で約 20 GB）。インストールには約 1 時間かかります。Hamachi を開いたまま、充電しながらお待ちください。</string>
+    <string name="new_note">ディスクは macOS が書き込んだ分だけ使います（インストール直後で約 20 GB）。インストールには約 1 時間かかります。iMacPad6 を開いたまま、充電しながらお待ちください。</string>
     <string name="new_install">インストール</string>
     <string name="new_no_space_title">空き容量が足りません</string>
     <string name="new_no_space">%1$s のインストールには約 %2$s の空きが必要です。この端末の空きは %3$s です。</string>
@@ -170,7 +158,7 @@
     <string name="inst_title">インストール中</string>
     <string name="inst_subtitle">%2$s に %1$s</string>
     <string name="inst_starting">開始しています…</string>
-    <string name="inst_keep_open">Hamachi を開いたままにしてください。作業中は画面が消えません。</string>
+    <string name="inst_keep_open">iMacPad6 を開いたままにしてください。作業中は画面が消えません。</string>
     <string name="inst_rom">起動 ROM を取得中</string>
     <string name="inst_rom_detail">AVPBooter（Apple から）</string>
     <string name="inst_preparing">Mac を準備中</string>
@@ -203,11 +191,11 @@
     <string name="err_stopped">復元中に Mac が停止しました。</string>
     <string name="err_share_log">下の「インストールのログを共有」から開発者に送ってください（GitHub の Issue や Reddit）。原因がわかります。</string>
     <string name="home_install_stopped">前回のインストールが途中で止まりました</string>
-    <string name="home_install_stopped_body">macOS のインストール中に Hamachi が終了しました。インストールログに原因が残っているので、開発者に共有してください。</string>
+    <string name="home_install_stopped_body">macOS のインストール中に iMacPad6 が終了しました。インストールログに原因が残っているので、開発者に共有してください。</string>
     <string name="home_install_stopped_dismiss">閉じる</string>
-    <string name="exit_low_memory">Android がメモリ確保のために Hamachi を停止しました（%1$d MB 使用中）。Mac のメモリを減らすか、他のアプリを閉じてください。</string>
-    <string name="exit_crashed">Hamachi がクラッシュしました（シグナル %1$d）。</string>
-    <string name="exit_crashed_app">Hamachi がクラッシュしました。</string>
+    <string name="exit_low_memory">Android がメモリ確保のために iMacPad6 を停止しました（%1$d MB 使用中）。Mac のメモリを減らすか、他のアプリを閉じてください。</string>
+    <string name="exit_crashed">iMacPad6 がクラッシュしました（シグナル %1$d）。</string>
+    <string name="exit_crashed_app">iMacPad6 がクラッシュしました。</string>
     <string name="service_installing_title">%1$s に macOS をインストール中</string>
     <string name="mem_legend">緑 %1$s まで · 黄 %2$s まで · 赤 %3$s まで（この端末 %4$d GB）</string>
     <string name="mem_safe">安全：Android と GPU に十分なメモリが残ります。</string>
@@ -230,8 +218,6 @@
     <string name="stage_about">約 %1$d 分</string>
     <string name="stage_left">残り約 %1$d 分</string>
     <string name="inst_headline">ステップ %1$d / %2$d · 全体の残り約 %3$d 分（目安）</string>
-    <string name="menu_fit_screen">画面を合わせる</string>
-    <string name="menu_fit_fixed">画面サイズが固定されています。ウィンドウに合わせるには、この Mac の設定の「ディスプレイ」を変更してください。</string>
     <string name="fit_above_keyboard">画面をキーボードの上に合わせました</string>
     <string name="fit_whole_window">画面をウィンドウ全体に合わせました</string>
     <string name="nav_back">戻る</string>
@@ -242,26 +228,24 @@
     <string name="dialog_delete_mac_message">この仮想 Mac とディスク（%1$s）を完全に削除します。元に戻せません。</string>
     <string name="dialog_delete">削除</string>
     <string name="new_cancel_install">インストールを中止</string>
-    <string name="gpu_online_non_adreno">Adreno GPU 専用です。システム標準を使用してください。</string>
     <string name="mem_fixed_note">この %2$d GB 端末では Android と GPU のメモリを確保するため %1$s に固定されます。</string>
     <string name="logs_share">ログを共有</string>
     <string name="logs_share_install">インストールのログを共有</string>
-    <string name="logs_subject">Hamachi のログ</string>
+    <string name="logs_subject">iMacPad6 のログ</string>
     <string name="logs_none">共有できるログはまだありません。</string>
-    <string name="about_title">Hamachi について</string>
+    <string name="about_title">iMacPad6 について</string>
     <string name="about_version">バージョン %1$s</string>
-    <string name="about_tagline">ARM64 の Android スマートフォン・タブレットで macOS を</string>
     <string name="about_section_look">表示</string>
     <string name="about_theme">テーマ</string>
     <string name="about_theme_system">システム</string>
     <string name="about_theme_dark">ダーク</string>
     <string name="about_theme_light">ライト</string>
-    <string name="about_section_info">Hamachi</string>
+    <string name="about_section_info">iMacPad6</string>
     <string name="about_developer">開発元</string>
     <string name="about_source">ソースコード（GitHub）</string>
     <string name="about_report">問題を報告</string>
     <string name="about_diagnose">この端末を診断</string>
-    <string name="about_diagnose_note">CPU・メモリ・ストレージを Hamachi が使う方法で調べ、結果をログと一緒に共有します。不具合の報告に添えてください。</string>
+    <string name="about_diagnose_note">CPU・メモリ・ストレージを iMacPad6 が使う方法で調べ、結果をログと一緒に共有します。不具合の報告に添えてください。</string>
     <string name="about_diagnose_running">端末を診断しています…</string>
     <string name="about_releases">リリース</string>
     <string name="about_section_parts">構成部品とライセンス</string>
@@ -269,10 +253,9 @@
     <string name="about_gpu">GPU: metal2vulkan</string>
     <string name="about_license">ライセンス: GPL-3.0-or-later</string>
     <string name="about_notices">サードパーティのライセンス表示</string>
-    <string name="about_legal">Hamachi は Apple とは関係がなく、Apple の承認も受けていません。Apple、Mac、macOS は Apple Inc. の商標です。macOS のライセンスでは、仮想化は Apple ブランドのハードウェア上でのみ認められています。ライセンスの順守は利用者の責任となります。</string>
-    <string name="home_about">Hamachi について</string>
+    <string name="about_legal">iMacPad6 は Apple とは関係がなく、Apple の承認も受けていません。Apple、Mac、macOS は Apple Inc. の商標です。macOS のライセンスでは、仮想化は Apple ブランドのハードウェア上でのみ認められています。ライセンスの順守は利用者の責任となります。</string>
+    <string name="home_about">iMacPad6 について</string>
     <string name="settings_storage_memory">ストレージをメモリとして使う</string>
-    <string name="settings_storage_memory_note">Mac のメモリをスマートフォンのストレージ上のファイルに置きます。メモリが足りないときに Android に終了させられにくくなりますが、動作は遅くなり、ストレージへの書き込みが増えます。次回の起動から有効です。</string>
     <string name="settings_title">設定</string>
     <string name="settings_section_hud">パフォーマンス表示</string>
     <string name="settings_hud">オーバーレイを表示</string>
@@ -300,7 +283,7 @@
     <string name="resume_refused">再開できなかったため、Mac を通常起動しました。</string>
     <string name="home_suspended_badge">中断中</string>
     <string name="home_resume">再開</string>
-    <string name="home_suspended_updated">この Mac の中断後に Hamachi がアップデートされました。再開できない場合は通常起動し、macOS の未保存データは失われます。</string>
+    <string name="home_suspended_updated">この Mac の中断後に iMacPad6 がアップデートされました。再開できない場合は通常起動し、macOS の未保存データは失われます。</string>
     <string name="settings_discard_suspended">中断した状態を破棄</string>
     <string name="dialog_discard_suspended_title">中断した状態を破棄しますか？</string>
     <string name="dialog_discard_suspended_message">次回は通常起動します。macOS の未保存データは失われます。</string>

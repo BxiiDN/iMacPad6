@@ -22,7 +22,21 @@ final class Machines {
     /** In a suspended Mac's folder: the whole Mac as it stood (the engine's), and what it ran with (the app's). */
     static final String STATE = "suspended.state", STATE_INFO = "suspended.info";
 
-    static final int SCREEN_STANDARD = 0, SCREEN_SHARP = 1, SCREEN_WIDE = 2;
+    /**
+     * The Mac's screen, all in the panel's own shape (16:10). Widths are multiples of 64 pixels: Turnip aligns the rows of
+     * its linear images to 64 texels and then draws the Mac's screens in place, not through a copy each use. The GPU's
+     * work goes with the pixels: 1280 x 800 has 44 % of the 1920 x 1200 ones.
+     */
+    static final int SCREEN_LIGHT = 0, SCREEN_MEDIUM = 1, SCREEN_STANDARD = 2, SCREEN_SHARP = 3;
+    private static final int[][] SCREENS = {{1280, 800}, {1472, 920}, {1920, 1200}, {2880, 1800}};
+
+    /** Width and height in pixels, then in millimetres (0: standard density). */
+    static int[] screenSize(int screen) {
+        int[] s = SCREENS[screen < 0 || screen >= SCREENS.length ? SCREEN_LIGHT : screen];
+        boolean hidpi = screen == SCREEN_SHARP;
+        return new int[] {s[0], s[1], hidpi ? Pad6.WIDTH_MM : 0, hidpi ? Pad6.HEIGHT_MM : 0};
+    }
+
     static final int TOUCH_DIRECT = 0, TOUCH_TRACKPAD = 1, TOUCH_NATIVE = 2;
 
     static int touchLabelRes(int mode) {
@@ -38,12 +52,11 @@ final class Machines {
         int ramMb, trackpadPercent;
         /** The Mac's CPU cores: {@link #defaultCpus} unless chosen, 1 to {@link #maxCpus}. */
         int cpus;
-        /** {@link #SCREEN_STANDARD}: two thirds of the window's pixels, standard density;
-         *  {@link #SCREEN_SHARP}: full pixels, HiDPI; {@link #SCREEN_WIDE}: fixed 1920 x 1080. */
+        /** {@link #SCREEN_LIGHT} unless chosen, to {@link #SCREEN_SHARP}. */
         int screen;
-        /** Automatically resize macOS display when window dimensions/orientation/fold state change. */
-        boolean adaptiveDisplay;
-        /** Installed custom Vulkan driver id, or "" for System Default. */
+        /** Its CPUs only on the four fast cores (HV_AFFINITY=5 in the engine), not on the slow ones. */
+        boolean bigCores;
+        /** The Vulkan driver it draws with: an installed one's id, {@link GpuDrivers#SYSTEM}, or "" when there is none yet. */
         String gpuDriverId;
         /** {@link #TOUCH_DIRECT}: pointer goes where finger touches; {@link #TOUCH_TRACKPAD}: trackpad mode. */
         int touch;
@@ -51,7 +64,7 @@ final class Machines {
         /** How many times bigger than macOS draws it the pointer is shown (1 to 4; HV_CURSOR_SCALE). */
         int cursorScale;
         /** The Mac's memory in a file on the phone's storage ({@link #ramFileEnv}): slower, but
-         *  Android does not count it as Hamachi's memory. On unless chosen on phones with 8 GB or less. */
+         *  Android does not count it as the app's memory. On unless chosen on phones with 8 GB or less. */
         boolean storageMemory;
 
         Mac(File dir) {
@@ -69,7 +82,7 @@ final class Machines {
 
         String summary(Context c) {
             String ram = ramMb % 1024 == 0 ? (ramMb / 1024) + " GB" : String.format(java.util.Locale.US, "%.1f GB", ramMb / 1024.0);
-            int[] s = screenSize(c, screen, adaptiveDisplay);
+            int[] s = screenSize(screen);
             String hidpi = s[2] > 0 ? " HiDPI" : "";
             String touchStr = c.getString(touchLabelRes(touch));
             return c.getString(R.string.summary_format, ram, s[0], s[1], hidpi, touchStr);
@@ -166,7 +179,7 @@ final class Machines {
 
     /** Read again from the file each time: the Macs' process (":vm") and the app's both write it, and a stale copy would undo the other's changes. */
     @SuppressWarnings("deprecation")
-    private static SharedPreferences prefs(Context c) {
+    static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences("machines", Context.MODE_MULTI_PROCESS);
     }
 
@@ -181,13 +194,24 @@ final class Machines {
     /**
      * The engine's HV_RAM_FILE: a file in the app's storage when {@code onStorage} and there is room
      * for all of the Mac's memory and 1 GB more (the engine removes the file at once; it goes away with
-     * the process), else "memfd", memory Android counts as Hamachi's.
+     * the process), else "memfd", memory Android counts as the app's. Also "memfd" when Android has plenty free now.
      */
     static String ramFileEnv(Context c, boolean onStorage, int ramMb) {
         File f = new File(c.getFilesDir(), "mac-memory");
         f.delete(); // left by a Mac that was killed before the engine removed it
+        // With this much to spare, memory: file pages are written out and mapped again all the time, which is what makes it slow.
+        if (onStorage && availableRamMb(c) >= ramMb + SPARE_RAM_MB) return "HV_RAM_FILE=memfd";
         if (onStorage && c.getFilesDir().getUsableSpace() > ((long) ramMb + 1024) << 20) return "HV_RAM_FILE=" + f.getAbsolutePath();
         return "HV_RAM_FILE=memfd";
+    }
+
+    /** What the engine and the GPU take beside the Mac's memory (translated code up to 1.5 GB with its tables), with some left for Android. */
+    private static final int SPARE_RAM_MB = 2560;
+
+    private static long availableRamMb(Context c) {
+        android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+        c.getSystemService(android.app.ActivityManager.class).getMemoryInfo(mi);
+        return mi.availMem >> 20;
     }
 
     static long deviceRamMb(Context c) {
@@ -219,20 +243,13 @@ final class Machines {
         return (int) (mb / 512 * 512);
     }
 
-    /** The most CPU cores a Mac can have: the phone's, at most 8 (the engine's limit). */
+    /** The most CPU cores a Mac can have: one for each fast core. A fifth would run on a Cortex-A55 and hold up the others. */
     static int maxCpus() {
-        return Math.max(1, Math.min(8, Runtime.getRuntime().availableProcessors()));
+        return Pad6.BIG_CORES;
     }
 
-    /** CPU cores unless chosen: 4, or fewer on a phone with fewer. */
     static int defaultCpus() {
-        return Math.min(4, maxCpus());
-    }
-
-    /** Whether {@code cpus} keep the whole phone busy: the settings warn of the heat. On the Fold7 6 cores began
-        faster than 4 and were slower within two minutes (2026-12-18). */
-    static boolean heavyCpus(int cpus) {
-        return cpus >= 6;
+        return Pad6.BIG_CORES;
     }
 
     /** Guest RAM limit in MB: device RAM minus adaptive headroom (2–3.5 GB), at least 2 GB. */
@@ -261,64 +278,6 @@ final class Machines {
         return Math.max(MIN_RAM_MB, Math.min(4096, safeRamMb(c)));
     }
 
-    /**
-     * Computes macOS display size (px) and physical size (mm, 0 for standard density) for a given
-     * window size {@code winW x winH}, preserving the window's actual orientation & aspect ratio.
-     */
-    static int[] screenSizeForWindow(Context c, int screen, int winW, int winH) {
-        if (screen == SCREEN_WIDE) return new int[] {1920, 1080, 0, 0};
-        if (winW < 100 || winH < 100) {
-            android.view.WindowManager wm = c.getSystemService(android.view.WindowManager.class);
-            android.graphics.Rect b = wm.getCurrentWindowMetrics().getBounds();
-            winW = b.width();
-            winH = b.height();
-        }
-        if (screen == SCREEN_STANDARD) {
-            // Widths a multiple of 64 pixels: a GPU whose linear images align their rows to 64 texels
-            // (Turnip) then draws the Mac's screens in place, not through a copy each use.
-            int w = (winW * 2 / 3) & ~63;
-            // Ensure macOS UI remains usable on narrow/cover/split windows (min side >= 640 px when possible).
-            int minSide = Math.min(w, heightFor(w, winW, winH));
-            if (minSide > 0 && minSide < 640) w = Math.round(w * (640f / minSide)) & ~63;
-            w = Math.max(320, Math.min(4096, w));
-            int h = Math.max(240, Math.min(4096, heightFor(w, winW, winH)));
-            return new int[] {w, h, 0, 0};
-        }
-        // SCREEN_SHARP (HiDPI)
-        int w = Math.max(640, Math.min(4096, winW & ~63));
-        int h = Math.max(480, Math.min(4096, heightFor(w, winW, winH)));
-        android.util.DisplayMetrics dm = c.getResources().getDisplayMetrics();
-        float xdpi = dm.xdpi > 50 ? dm.xdpi : dm.densityDpi;
-        float ydpi = dm.ydpi > 50 ? dm.ydpi : dm.densityDpi;
-        float dpi = (xdpi + ydpi) / 2f;
-        return new int[] {w, h, Math.max(50, Math.round(w / dpi * 25.4f)), Math.max(50, Math.round(h / dpi * 25.4f))};
-    }
-
-    /**
-     * The height (a multiple of 8) that keeps the window's shape at width {@code w}: the width is
-     * rounded to 64 pixels, and rounding the height on its own changed the shape enough to leave
-     * black bars beside the display.
-     */
-    static int heightFor(int w, int winW, int winH) {
-        return Math.max(8, Math.round(w * (float) winH / Math.max(1, winW) / 8f) * 8);
-    }
-
-    static int[] screenSize(Context c, int screen, boolean adaptive) {
-        if (screen == SCREEN_WIDE) return new int[] {1920, 1080, 0, 0};
-        android.view.WindowManager wm = c.getSystemService(android.view.WindowManager.class);
-        if (adaptive) {
-            android.graphics.Rect cur = wm.getCurrentWindowMetrics().getBounds();
-            return screenSizeForWindow(c, screen, cur.width(), cur.height());
-        }
-        android.graphics.Rect b = wm.getMaximumWindowMetrics().getBounds();
-        int w = Math.max(b.width(), b.height()), h = Math.min(b.width(), b.height());
-        return screenSizeForWindow(c, screen, w, h);
-    }
-
-    static int[] screenSize(Context c, int screen) {
-        return screenSize(c, screen, true);
-    }
-
     static Mac load(Context c, File dir) {
         SharedPreferences p = prefs(c);
         String k = dir.getAbsolutePath() + "/";
@@ -330,9 +289,9 @@ final class Machines {
         m.reverseScroll = p.getBoolean(k + "reverseScroll", false);
         m.verboseBoot = p.getBoolean(k + "verboseBoot", false);
         m.trackpadPercent = p.getInt(k + "trackpad", 100);
-        m.screen = p.getInt(k + "screen", SCREEN_WIDE); // 16:9 (1920 x 1080) on every phone unless chosen otherwise
-        m.adaptiveDisplay = p.getBoolean(k + "adaptiveDisplay", false);
-        m.gpuDriverId = p.getString(k + "gpuDriverId", "");
+        m.screen = Math.max(0, Math.min(p.getInt(k + "screen", SCREEN_LIGHT), SCREENS.length - 1));
+        m.bigCores = p.getBoolean(k + "bigCores", true);
+        m.gpuDriverId = GpuDrivers.resolve(c, p.getString(k + "gpuDriverId", ""));
         m.touch = p.getInt(k + "touch", TOUCH_DIRECT);
         m.cursorScale = Math.max(1, Math.min(p.getInt(k + "cursorScale", 2), 4));
         return m;
@@ -349,7 +308,7 @@ final class Machines {
             .putBoolean(k + "verboseBoot", m.verboseBoot)
             .putInt(k + "trackpad", m.trackpadPercent)
             .putInt(k + "screen", m.screen)
-            .putBoolean(k + "adaptiveDisplay", m.adaptiveDisplay)
+            .putBoolean(k + "bigCores", m.bigCores)
             .putString(k + "gpuDriverId", m.gpuDriverId != null ? m.gpuDriverId : "")
             .putInt(k + "touch", m.touch)
             .putInt(k + "cursorScale", m.cursorScale)

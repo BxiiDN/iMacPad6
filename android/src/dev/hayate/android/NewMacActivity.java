@@ -129,7 +129,7 @@ public final class NewMacActivity extends Activity {
             }
         }, "hamachi-catalog").start();
         new Thread(() -> {
-            if (!GpuDrivers.systemDriverTooOld()) return;
+            if (!GpuDrivers.needsDriver(app)) return;
             main.post(() -> {
                 vkTooOld = true;
                 if (onChooser && !isFinishing()) chooser();
@@ -141,6 +141,10 @@ public final class NewMacActivity extends Activity {
     protected void onResume() {
         super.onResume();
         Ui.styleWindow(this, Ui.PAGE);
+        if (vkTooOld && !GpuDrivers.listInstalled(this).isEmpty()) { // back from the drivers, with one
+            vkTooOld = false;
+            if (onChooser) chooser();
+        }
     }
 
     // ---- What to install ----
@@ -184,6 +188,10 @@ public final class NewMacActivity extends Activity {
         if (vkTooOld) {
             // Say it before the hour-long install: macOS installs and runs, but shows nothing.
             col.addView(GpuDrivers.warningCard(this, GpuDrivers.tooOldMessage(this) + "\n\n" + getString(R.string.vk_old_new_note)));
+            Ui.spacer(col, 10);
+            col.addView(Ui.button(this, R.drawable.ic_gpu, getString(R.string.vk_old_choose), Ui.PRIMARY_BG,
+                v -> startActivity(new Intent(this, GpuDriversActivity.class))),
+                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
 
         // Flat sharp series strip
@@ -361,7 +369,7 @@ public final class NewMacActivity extends Activity {
         new Thread(() -> install(app, j, ram, diskGb, keep), "hamachi-install").start();
     }
 
-    /** Debug builds only, to run an install from adb (no taps there): am start -n dev.hayate.android/.NewMacActivity
+    /** Debug builds only, to run an install from adb (no taps there): am start -n app.imacpad6.pipa/dev.hayate.android.NewMacActivity
         --es debug_install BUILD [--es name NAME] [--es env "K=V;K=V"]. The image must be on the phone already. */
     private static String debugEnv;
     private void debugInstall(android.content.Intent in) {
@@ -616,7 +624,7 @@ public final class NewMacActivity extends Activity {
     private static void install(Context c, Job j, int ramMb, int diskGb, boolean keepImage) {
         File dir = null;
         try { /* a new log: what was asked, then each step; a failure before the engine starts is in it too */
-            Files.write(new File(c.getFilesDir(), "install.log").toPath(), ("Hamachi install: " + j.release.name() + ", " + ramMb
+            Files.write(new File(c.getFilesDir(), "install.log").toPath(), ("iMacPad6 install: " + j.release.name() + ", " + ramMb
                 + " MB RAM, " + diskGb + " GB disk, " + new java.util.Date() + "\n").getBytes(StandardCharsets.UTF_8));
         } catch (Exception ignored) {
         }
@@ -650,7 +658,8 @@ public final class NewMacActivity extends Activity {
             // Henge never runs a Mac with less than 4 GB either. Guest RAM is a memfd the guest fills
             // as it goes, so this costs only what the restore touches.
             int restoreRam = 4096;
-            int cpus = Math.max(1, Math.min(4, Runtime.getRuntime().availableProcessors()));
+            int cpus = Machines.defaultCpus();
+            Native.setEnv("HV_AFFINITY=" + Pad6.affinity(true));
             // Storage memory as the new Mac will have it unless chosen (phones with 8 GB or less).
             Native.setEnv(Machines.ramFileEnv(c, Machines.storageMemoryByDefault(c), restoreRam));
             if (debugEnv != null) Native.setEnv(debugEnv);
@@ -685,7 +694,7 @@ public final class NewMacActivity extends Activity {
                     + (step >= 2 ? " · " + c.getString(R.string.inst_progress_detail, (int) (p * 100), min) : " · " + c.getString(R.string.inst_minutes, min)), left);
             }
             Files.write(new File(dir, Machines.INSTALLED).toPath(), j.release.name().getBytes(StandardCharsets.UTF_8));
-            j.vkTooOld = GpuDrivers.systemDriverTooOld();
+            j.vkTooOld = GpuDrivers.needsDriver(c);
             Machines.deleteTree(new File(dir, "restore"));
             Machines.installingFile(c).delete();
             Native.stop();

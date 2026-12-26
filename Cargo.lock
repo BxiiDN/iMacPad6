@@ -249,6 +249,7 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 [[package]]
 name = "metal2vulkan"
 version = "0.2.0"
+source = "git+https://github.com/ushiushim0/metal2vulkan?branch=hamachi#fb3f4ca5e33980b768064fba774a78e3b453a721"
 dependencies = [
  "ash",
  "metal2vulkan-air",
@@ -259,6 +260,7 @@ dependencies = [
 [[package]]
 name = "metal2vulkan-air"
 version = "0.2.0"
+source = "git+https://github.com/ushiushim0/metal2vulkan?branch=hamachi#fb3f4ca5e33980b768064fba774a78e3b453a721"
 dependencies = [
  "sha2",
 ]
@@ -266,6 +268,7 @@ dependencies = [
 [[package]]
 name = "metal2vulkan-runtime"
 version = "0.2.0"
+source = "git+https://github.com/ushiushim0/metal2vulkan?branch=hamachi#fb3f4ca5e33980b768064fba774a78e3b453a721"
 dependencies = [
  "ash",
  "libc",

@@ -1,0 +1,378 @@
+diff --git a/android/host/adpf.c b/android/host/adpf.c
+index de3983a..433bba6 100644
+--- a/android/host/adpf.c
++++ b/android/host/adpf.c
+@@ -58,11 +58,14 @@ static int started;
+    fastest cores and the rest, which share no L2 cache (Snapdragon 8 Elite), and translated code needs a lot of it.
+    HV_AFFINITY (also a knob of the running Mac, without a flush):
+    0 anywhere; 1 the cores below the fastest kind, whichever; 2 the same, a core each; 3 guest CPUs 0 and 1 on the fastest
+-   kind, the others below; 4 as 3, a core each. */
++   kind, the others below; 4 as 3, a core each; 5 every core but those of the slowest kind (Snapdragon 870: the four
++   Cortex-A77, cpu4-7, not the four A55, where translated code runs at about a quarter of the speed and holds up every
++   other guest CPU that waits for a lock it has). Its power HAL often gives no hint session (below), so nothing else
++   keeps them off the A55. */
+ static int affinity = -1;
+ 
+ static void place(int i) {
+-    int n = (int)sysconf(_SC_NPROCESSORS_CONF), freq[64] = {0}, top = 0, fast[64], slow[64], nf = 0, ns = 0;
++    int n = (int)sysconf(_SC_NPROCESSORS_CONF), freq[64] = {0}, top = 0, low = 0, fast[64], slow[64], nf = 0, ns = 0;
+     if (n > 64) n = 64;
+     for (int c = 0; c < n; c++) {
+         char p[96];
+@@ -73,12 +76,27 @@ static void place(int i) {
+             fclose(f);
+         }
+         if (freq[c] > top) top = freq[c];
++        if (freq[c] > 0 && (!low || freq[c] < low)) low = freq[c];
+     }
+     for (int c = 0; c < n; c++)
+         if (freq[c] == top) fast[nf++] = c;
+         else slow[ns++] = c;
+     cpu_set_t set;
+     CPU_ZERO(&set);
++    if (affinity == 5) {
++        int big = 0;
++        for (int c = 0; c < n; c++)
++            if (freq[c] > low) {
++                CPU_SET(c, &set);
++                big++;
++            }
++        if (big < 2) /* one kind of core, or clocks that cannot be read: anywhere */
++            for (int c = 0; c < n; c++) CPU_SET(c, &set);
++        int no = sched_setaffinity(cpu_tids[i], sizeof set, &set);
++        fprintf(stderr, "hayate: guest CPU %d (thread %d): %d big cores of %d%s\n", i, cpu_tids[i], big, n,
++                no ? ": refused" : big < 2 ? ": left anywhere" : "");
++        return;
++    }
+     int on_fast = affinity >= 3 && i < nf && i < 2, one = affinity == 2 || affinity == 4;
+     const int *l = on_fast ? fast : slow;
+     int k = on_fast ? nf : ns, j = affinity == 4 && !on_fast ? i - (nf < 2 ? nf : 2) : i;
+diff --git a/core/translate.c b/core/translate.c
+index 20af5ae..803bdc5 100644
+--- a/core/translate.c
++++ b/core/translate.c
+@@ -793,6 +793,107 @@ static uint32_t slot_of(int reg) {
+ 
+ /* ---- instruction groups ---- */
+ 
++/* ---- instructions this CPU lacks, written with those it has (core/emulate.h names them) ----
++
++   A helper call (HV_OP_EMUL) saves and loads every register around a few operations, and ends the groups of accesses
++   that share a TLB check. On an ARMv8.2 CPU (Cortex-A77, A55) compiled macOS code gets there all the time: clang writes
++   EOR3, BCAX and XAR for ordinary vector code, and JavaScriptCore FJCVTZS for every double it makes an integer. */
++
++/* A copied instruction that has to go to hv_emulate. The SHA-3 ones never do: put_sha3 writes them all. */
++static int needs_emul(const Emit *e, uint32_t insn) {
++    uint32_t f = e->lack ? hv_emul_feature(insn) & e->lack : 0;
++    return f && f != HV_FEAT_SHA3;
++}
++
++#define V_EOR(d, n, m) (0x6e201c00u | (uint32_t)(m) << 16 | (uint32_t)(n) << 5 | (uint32_t)(d))
++#define V_BIC(d, n, m) (0x4e601c00u | (uint32_t)(m) << 16 | (uint32_t)(n) << 5 | (uint32_t)(d))
++#define V_ORR(d, n, m) (0x4ea01c00u | (uint32_t)(m) << 16 | (uint32_t)(n) << 5 | (uint32_t)(d))
++#define V_ADD_2D(d, n, m) (0x4ee08400u | (uint32_t)(m) << 16 | (uint32_t)(n) << 5 | (uint32_t)(d))
++#define V_SHL_2D(d, n, k) (0x4f005400u | (64u + (uint32_t)(k)) << 16 | (uint32_t)(n) << 5 | (uint32_t)(d))  /* k 0..63 */
++#define V_SRI_2D(d, n, k) (0x6f004400u | (128u - (uint32_t)(k)) << 16 | (uint32_t)(n) << 5 | (uint32_t)(d)) /* k 1..64 */
++/* Blocks run with the guest's vector registers in the host's, so cpu->v is free to keep one meanwhile. */
++#define V_SAVE(t) (0x3d800000u | (0x140u / 16 + (uint32_t)(t)) << 10 | 28u << 5 | (uint32_t)(t))
++#define V_LOAD(t) (0x3dc00000u | (0x140u / 16 + (uint32_t)(t)) << 10 | 28u << 5 | (uint32_t)(t))
++_Static_assert(offsetof(HvCpu, v) == 0x140, "V_SAVE's offset");
++
++/* EOR3, BCAX, RAX1, XAR: no flags, no general register, nothing in FPSR. */
++static void put_sha3(Emit *e, uint32_t insn) {
++    int d = insn & 31, n = insn >> 5 & 31, m = insn >> 16 & 31, a = insn >> 10 & 31, t = 31;
++    if ((insn & 0xffe08000u) == 0xce000000u) { /* EOR3: d = n ^ m ^ a, in an order that reads d before it is written */
++        if (d == a) a = n, n = d;
++        else if (d == m) m = n, n = d;
++        if (d == a) { /* d ^ m ^ d, and d ^ d ^ d */
++            if (d != m) put(e, V_ORR(d, m, m));
++            return;
++        }
++        put(e, V_EOR(d, n, m));
++        put(e, V_EOR(d, d, a));
++        return;
++    }
++    if ((insn & 0xffe08000u) == 0xce200000u) { /* BCAX: d = n ^ (m & ~a) */
++        if (d != n) {
++            put(e, V_BIC(d, m, a));
++            put(e, V_EOR(d, d, n));
++            return;
++        }
++        while (t == d || t == m || t == a) t--;
++        put(e, V_SAVE(t));
++        put(e, V_BIC(t, m, a));
++        put(e, V_EOR(d, n, t));
++        put(e, V_LOAD(t));
++        return;
++    }
++    while (t == d || t == n || t == m) t--;
++    if ((insn & 0xffe00000u) == 0xce800000u) { /* XAR: d = (n ^ m) ROR k, by 64-bit lanes */
++        unsigned k = insn >> 10 & 63;
++        if (!k) {
++            put(e, V_EOR(d, n, m));
++            return;
++        }
++        put(e, V_SAVE(t));
++        put(e, V_EOR(t, n, m));
++        put(e, V_SHL_2D(d, t, 64 - k));
++        put(e, V_SRI_2D(d, t, k));
++    } else { /* RAX1: d = n ^ (m ROL 1) */
++        put(e, V_SAVE(t));
++        put(e, V_ADD_2D(t, m, m));
++        put(e, V_SRI_2D(t, m, 63));
++        put(e, V_EOR(d, n, t));
++    }
++    put(e, V_LOAD(t));
++}
++
++/* FJCVTZS Wd, Dn. What fits an int32 is FCVTZS, which sets the same FPSR bits; NZCV is Z alone, set when the
++   number was that integer exactly and not -0. The rest (and what lands on the two ends) goes to the helper. */
++static void put_fjcvtzs(Emit *e, uint32_t insn, uint64_t pc) {
++    uint32_t d = insn & 31, n = insn >> 5 & 31, t = n == 31 ? 30 : 31;
++    if (d == 31 || is_stolen(e, (int)d)) {
++        put_helper(e, pc, insn, HV_OP_EMUL);
++        return;
++    }
++    put(e, 0x1e780000u | n << 5 | 6);            /* fcvtzs w6, dn */
++    put(e, 0x4a867cc7u);                         /* eor w7, w6, w6, asr #31 */
++    put(e, 0x110004e7u);                         /* add w7, w7, #1: 1 << 31 at either end */
++    uint32_t slow = e->n;
++    put(e, 0);                                   /* tbnz w7, #31, slow */
++    put(e, V_SAVE(t));
++    put(e, 0x1e620000u | 6u << 5 | t);           /* scvtf dt, w6 */
++    put(e, 0x1e602000u | n << 16 | t << 5);      /* fcmp dt, dn */
++    put(e, V_LOAD(t));
++    put(e, 0xd10004c7u);                         /* sub x7, x6, #1: bit 63 set for 0 alone */
++    put(e, 0x9e66000fu | n << 5);                /* fmov x15, dn */
++    put(e, 0x8a0f00e7u);                         /* and x7, x7, x15: bit 63: a negative number that became 0 */
++    put(e, 0x1a9f07efu);                         /* cset w15, ne */
++    put(e, 0xaa47fdefu);                         /* orr x15, x15, x7, lsr #63 */
++    put(e, 0xea0f01ffu);                         /* tst x15, x15 */
++    put(e, 0x2a0603e0u | d);                     /* mov wd, w6 */
++    uint32_t done = e->n;
++    put(e, 0);                                   /* b done */
++    if (slow < MAX_WORDS) e->w[slow] = 0x37f80007u | (e->n - slow) << 5;
++    put_helper(e, pc, insn, HV_OP_EMUL);
++    if (done < MAX_WORDS) e->w[done] = 0x14000000u | (e->n - done);
++}
++
+ static void translate_copy(Emit *e, uint32_t insn) {
+     uint32_t fields = hv_fields(insn);
+     if (!(hv_field_mask(insn, fields) & e->stolen)) {
+@@ -2166,7 +2267,7 @@ static void insn_preserves(const Emit *e, HvInsnKind k, uint32_t insn, int *keep
+             *keep_u = 1;
+             return;
+         }
+-        if (e->lack && (hv_emul_feature(insn) & e->lack)) return;
++        if (needs_emul(e, insn)) return;
+         uint32_t cf = hv_fields(insn);
+         if (!(hv_field_mask(insn, cf) & e->stolen)) {
+             *keep_a = *keep_u = 1;
+@@ -2247,9 +2348,14 @@ static int translate_one(Emit *e, uint32_t insn, uint64_t pc) {
+     }
+     switch (kind) {
+     case HV_INSN_COPY:
+-        if (e->lack && (hv_emul_feature(insn) & e->lack)) { /* this CPU lacks it (a Snapdragon 870 has ARMv8.2) */
+-            put_helper(e, pc, insn, HV_OP_EMUL);
+-            return 0;
++        if (e->lack) { /* this CPU lacks it (a Snapdragon 870 has ARMv8.2) */
++            uint32_t f = hv_emul_feature(insn) & e->lack;
++            if (f) {
++                if (f == HV_FEAT_SHA3) put_sha3(e, insn);
++                else if (f == HV_FEAT_JSCVT) put_fjcvtzs(e, insn, pc);
++                else put_helper(e, pc, insn, HV_OP_EMUL);
++                return 0;
++            }
+         }
+         translate_copy(e, insn);
+         return 0;
+@@ -2623,7 +2729,7 @@ static void plan_groups(Emit *e, const uint32_t *code, uint32_t max, uint64_t va
+         if ((e->flags & HV_BLOCK_FPOFF) && kind != HV_INSN_UNDEFINED && is_fp_insn(insn)) break;
+         if (kind == HV_INSN_COPY) {
+             if ((insn & 0xfffff01fu) == 0xd503201fu) continue; /* hints (NOP, BTI): no register */
+-            if (e->lack && (hv_emul_feature(insn) & e->lack)) break; /* a helper call (hv_emulate): groups end */
++            if (needs_emul(e, insn)) break; /* a helper call (hv_emulate): groups end */
+             if (!e->ngrp) continue; /* no base to follow yet */
+             /* Track ADD/SUB Xd, Xn, #imm (64-bit, non-flag-setting) when base Xn has an active group. */
+             if ((insn & 0xbf800000u) == 0x91000000u) {
+diff --git a/tests/jit_programs.S b/tests/jit_programs.S
+index 15056be..30d4e7f 100644
+--- a/tests/jit_programs.S
++++ b/tests/jit_programs.S
+@@ -161,6 +161,117 @@ PROGRAM simd_fp
+     cnt v13.8b, v14.8b
+ END simd_fp
+ 
++// What an ARMv8.2 host lacks and the translator writes with other instructions (put_sha3, put_fjcvtzs),
++// every way the registers can coincide. test_jit runs these with hv_host_lack set.
++.macro sha3_four base
++    .irp d, 0, 1, 2, 3
++    .irp n, 0, 1, 2, 3
++    .irp m, 0, 1, 2, 3
++    .irp a, 0, 1, 2, 3
++    .inst \base | (28 + \m) << 16 | (28 + \a) << 10 | (28 + \n) << 5 | (28 + \d)
++    add v28.2d, v28.2d, v0.2d
++    add v29.2d, v29.2d, v1.2d
++    add v30.2d, v30.2d, v2.2d
++    add v31.2d, v31.2d, v3.2d
++    eor v4.16b, v4.16b, v28.16b
++    add v5.2d, v5.2d, v29.2d
++    eor v6.16b, v6.16b, v30.16b
++    add v7.2d, v7.2d, v31.2d
++    .endr
++    .endr
++    .endr
++    .endr
++.endm
++.macro sha3_three base
++    .irp d, 0, 1, 2
++    .irp n, 0, 1, 2
++    .irp m, 0, 1, 2
++    .inst \base | (29 + \m) << 16 | (29 + \n) << 5 | (29 + \d)
++    add v29.2d, v29.2d, v1.2d
++    add v30.2d, v30.2d, v2.2d
++    add v31.2d, v31.2d, v3.2d
++    add v5.2d, v5.2d, v29.2d
++    eor v6.16b, v6.16b, v30.16b
++    add v7.2d, v7.2d, v31.2d
++    .endr
++    .endr
++    .endr
++.endm
++PROGRAM lack_eor3
++    sha3_four 0xce000000
++END lack_eor3
++PROGRAM lack_bcax
++    sha3_four 0xce200000
++END lack_bcax
++PROGRAM lack_rax1_xar
++    sha3_three 0xce608c00
++    .irp k, 0, 1, 7, 32, 63
++    sha3_three (0xce800000 | \k << 10)
++    .endr
++END lack_rax1_xar
++
++// Result and flags of each awkward double, folded into x20 and x21; x2 holds its bits.
++.macro js_one n, d
++    fmov d\n, x2
++    cmp x2, x3
++    .inst 0x1e7e0000 | \n << 5 | \d
++    mrs x4, nzcv
++    ror x20, x20, #7
++    eor x20, x20, x4
++    ror x20, x20, #11
++    eor x20, x20, x\d
++.endm
++.macro js_bits a, b, c, d
++    movz x2, #\a, lsl #48
++    movk x2, #\b, lsl #32
++    movk x2, #\c, lsl #16
++    movk x2, #\d
++    js_one 1, 5
++    js_one 31, 6
++    js_one 30, 28
++    js_one 2, 2
++.endm
++PROGRAM lack_fjcvtzs
++    js_bits 0x0000, 0, 0, 0             // 0
++    js_bits 0x8000, 0, 0, 0             // -0
++    js_bits 0x0000, 0, 0, 1             // subnormal
++    js_bits 0x800f, 0xffff, 0xffff, 0xffff
++    js_bits 0x3ff0, 0, 0, 0             // 1
++    js_bits 0xbff0, 0, 0, 0             // -1
++    js_bits 0x3fe0, 0, 0, 0             // 0.5
++    js_bits 0xbfe0, 0, 0, 0             // -0.5
++    js_bits 0xbff8, 0, 0, 0             // -1.5
++    js_bits 0x41df, 0xffff, 0xffc0, 0   // 2^31 - 1
++    js_bits 0x41df, 0xffff, 0xff80, 0   // 2^31 - 2
++    js_bits 0x41df, 0xffff, 0xffe0, 0   // 2^31 - 0.5
++    js_bits 0x41e0, 0, 0, 0             // 2^31
++    js_bits 0xc1e0, 0, 0, 0             // -2^31
++    js_bits 0xc1df, 0xffff, 0xffc0, 0   // -2^31 + 1
++    js_bits 0xc1e0, 0, 0x0010, 0        // -2^31 - 0.5
++    js_bits 0xc1e0, 0, 0x0020, 0        // -2^31 - 1
++    js_bits 0x41ef, 0xffff, 0xffe0, 0   // 2^32 - 1
++    js_bits 0x41f0, 0, 0, 0             // 2^32
++    js_bits 0xc202, 0xa05f, 0x2000, 0   // -10^10
++    js_bits 0x433f, 0xffff, 0xffff, 0xffff
++    js_bits 0x4340, 0, 0, 1
++    js_bits 0xc3e0, 0, 0, 0
++    js_bits 0x7fef, 0xffff, 0xffff, 0xffff
++    js_bits 0x7ff0, 0, 0, 0             // infinity
++    js_bits 0xfff0, 0, 0, 0
++    js_bits 0x7ff8, 0, 0, 0             // NaN
++    js_bits 0xfff8, 0, 0, 1
++END lack_fjcvtzs
++// FPSR alone after conversions that fit: exact ones leave it clear.
++PROGRAM lack_fjcvtzs_exact
++    fmov d1, #-3.0
++    .inst 0x1e7e0020 | 5
++    cset x6, eq
++    fmov d1, #2.5
++    mrs x7, fpsr
++    .inst 0x1e7e0020 | 5
++    cset x8, eq
++END lack_fjcvtzs_exact
++
+ // Guest x18, x28 and SP live in the HvCpu, so every use of them is renamed.
+ PROGRAM stolen
+     add x18, x28, x1
+diff --git a/tests/test_jit.c b/tests/test_jit.c
+index ec5e324..76b2094 100644
+--- a/tests/test_jit.c
++++ b/tests/test_jit.c
+@@ -2,6 +2,8 @@
+ 
+ #include <stdlib.h>
+ 
++#include "emulate.h"
++
+ DECLARE_PROGRAM(arith);
+ DECLARE_PROGRAM(loop);
+ DECLARE_PROGRAM(condbr);
+@@ -14,6 +16,11 @@ DECLARE_PROGRAM(long_block);
+ DECLARE_PROGRAM(pstate_bits);
+ DECLARE_PROGRAM(pac);
+ DECLARE_PROGRAM(ras_miss);
++DECLARE_PROGRAM(lack_eor3);
++DECLARE_PROGRAM(lack_bcax);
++DECLARE_PROGRAM(lack_rax1_xar);
++DECLARE_PROGRAM(lack_fjcvtzs);
++DECLARE_PROGRAM(lack_fjcvtzs_exact);
+ extern const char jit_programs_begin[], jit_programs_finish[];
+ 
+ static const TestProgram programs[] = {
+@@ -56,6 +63,33 @@ int main(void) {
+             failed += bad != 0;
+         }
+     }
++    /* As on a CPU without them: what the translator writes in their place against the instructions themselves. */
++    {
++        static const TestProgram lacking[] = {
++            TEST_PROGRAM(lack_eor3), TEST_PROGRAM(lack_bcax), TEST_PROGRAM(lack_rax1_xar), TEST_PROGRAM(lack_fjcvtzs),
++            TEST_PROGRAM(lack_fjcvtzs_exact),
++        };
++        uint32_t real = hv_host_missing();
++        if (real & (HV_FEAT_SHA3 | HV_FEAT_JSCVT)) printf("lack_*      : skipped, this CPU has nothing to compare with\n");
++        else {
++            hv_host_lack = HV_FEAT_SHA3 | HV_FEAT_JSCVT;
++            hv_flush_blocks(&m);
++            for (size_t i = 0; i < sizeof lacking / sizeof *lacking; i++)
++                for (int variant = 0; variant < 20; variant++) {
++                    static HvCpu init, native, jit;
++                    memset(&init, 0, sizeof init);
++                    seed_cpu(&init, 1000 + i * 100 + variant, sp);
++                    if (variant & 1) init.nzcv = 0xb0000000;
++                    run_native(&lacking[i], &init, &native, NULL);
++                    int bad = run_jit(&m, &lacking[i], &init, &jit, NULL);
++                    if (!bad) bad = compare_cpus(lacking[i].name, &native, &jit);
++                    if (bad || !variant) printf("%-18s seed %d: %s\n", lacking[i].name, variant, bad ? "FAIL" : "ok");
++                    failed += bad != 0;
++                }
++            hv_host_lack = real;
++            hv_flush_blocks(&m);
++        }
++    }
+     /* PAC: compare against the inputs, with canonical pointers in the registers. */
+     {
+         static HvCpu init, jit;

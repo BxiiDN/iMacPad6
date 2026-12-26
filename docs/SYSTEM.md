@@ -117,7 +117,7 @@ At 160 spaces the 768 windows run out (evictions 264k by 480 s, faults 10M): nex
 kernel half's windows between spaces (one holder per (view, TTBR1, TCR) for high-half segments,
 eviction resetting every table that points at the window).
 
-App: `android/build-apk.ps1` → build/android-apk/Hayate.apk (dev.hayate.android, libhayate.so +
+App: `android/build-apk.sh` → build/android-apk/iMacPad6.apk (dev.hayate.android, libhayate.so +
 libreims_vgpu.so). It boots files/machines/Mac (copied from Henge's with `sparse-write`); the
 engine runs in the :vm process alongside ART (its SIGSEGV handler chains through libsigchain).
 

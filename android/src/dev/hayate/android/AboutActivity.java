@@ -14,7 +14,7 @@ import android.widget.TextView;
 
 /** About Hamachi: its version and who makes it, the restore images kept, source and licenses (the look is in Settings). */
 public final class AboutActivity extends Activity {
-    private static final String REPO = "https://github.com/ushiushim0/Hamachi-emu";
+    private static final String REPO = "https://github.com/BxiiDN/iMacPad6";
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -49,7 +49,8 @@ public final class AboutActivity extends Activity {
         // Who makes it, and where its source is.
         col.addView(Ui.heading(this, getString(R.string.about_section_info)));
         LinearLayout info = Ui.card(this);
-        Ui.addRow(info, Ui.row(this, getString(R.string.about_developer), "ushiushim0", Ui.TEXT, null));
+        Ui.addRow(info, Ui.row(this, getString(R.string.about_developer), "ushiushim0 (Hamachi-emu)", Ui.TEXT, null));
+        Ui.addRow(info, link(R.string.about_original, "https://github.com/ushiushim0/Hamachi-emu"));
         Ui.addRow(info, link(R.string.about_source, REPO));
         Ui.addRow(info, link(R.string.about_report, REPO + "/issues"));
         Ui.addRow(info, link(R.string.about_releases, REPO + "/releases"));

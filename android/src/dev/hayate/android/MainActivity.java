@@ -43,14 +43,12 @@ import java.util.Collections;
  */
 public final class MainActivity extends Activity implements SurfaceHolder.Callback {
     private static final int REQ_AUDIO = 3001;
-    private static final long RESIZE_DEBOUNCE_MS = 350;
     /** macOS's menu bar, and its Dock at the usual size with its margin, in points. */
     private static final int MENU_BAR = 32, DOCK = 88;
 
     private int macW = 1920, macH = 1080;
-    private int lastWinW = 0, lastWinH = 0;
     /** The soft keyboard's height now, and the height the display was fitted above (0: the whole window). */
-    private int imeBottom, fittedAboveIme;
+    private int imeBottom;
     /** The cutout's edges, the performance overlay's corner (AppSettings.HUD_*), whether the Mac has wanted the microphone. */
     private Insets cutout = Insets.NONE;
     private int hudPlace;
@@ -86,17 +84,20 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private long suspendingSince;
     private boolean resumeSeen;
 
-    private final Runnable pendingResize = this::applyAdaptiveResize;
-
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        if (!Pad6.is()) {
+            finish();
+            return;
+        }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         // The whole screen, camera cutout included: by default a landscape window with its bars
         // hidden leaves the cutout's edge black, and the Mac's screen size came from the full bounds.
         WindowManager.LayoutParams wl = getWindow().getAttributes();
         wl.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
         getWindow().setAttributes(wl);
+        Pad6.panelAtMacRate(this);
         Ui.sessionTheme(); // over the Mac's screen, the controls stay dark in either theme
         Ui.styleWindow(this, 0xff000000);
 
@@ -107,7 +108,6 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                 int w = r - l, h = b - t;
                 fit(w, h);
                 placeHud();
-                maybeScheduleResize(w, h);
             }
         };
         root.setBackgroundColor(0xff000000);
@@ -200,7 +200,6 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             int ime = insets.isVisible(WindowInsets.Type.ime()) ? insets.getInsets(WindowInsets.Type.ime()).bottom : 0;
             if (ime != imeBottom) {
                 imeBottom = ime;
-                if (ime == 0) fittedAboveIme = 0;
                 if (sessionMenu != null && sessionMenu.showing()) sessionMenu.hide();
                 wakeControls();
                 updateFloatingOffsets();
@@ -301,28 +300,8 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         if (request == REQ_AUDIO && results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) Native.micAllowed();
     }
 
-    /** Schedules a debounced guest display resize when the host window dimensions change (ignoring IME). */
-    private void maybeScheduleResize(int w, int h) {
-        if (w < 100 || h < 100 || mac == null || !mac.adaptiveDisplay || mac.screen == Machines.SCREEN_WIDE) return;
-        WindowInsets insets = root.getRootWindowInsets();
-        if (insets != null && insets.isVisible(WindowInsets.Type.ime())) return;
-        if (Math.abs(w - lastWinW) < 16 && Math.abs(h - lastWinH) < 16) return;
-        lastWinW = w;
-        lastWinH = h;
-        main.removeCallbacks(pendingResize);
-        main.postDelayed(pendingResize, RESIZE_DEBOUNCE_MS);
-    }
-
-    private void applyAdaptiveResize() {
-        if (ended || mac == null || !mac.adaptiveDisplay || mac.screen == Machines.SCREEN_WIDE) return;
-        if (!Native.running() || lastWinW < 100 || lastWinH < 100) return;
-        int[] target = Machines.screenSizeForWindow(this, mac.screen, lastWinW, lastWinH);
-        if (target[0] == macW && target[1] == macH) return;
-        resizeGuestTo(target[0], target[1], target[2], target[3]);
-    }
-
     private void resizeGuestTo(int w, int h, int wMm, int hMm) {
-        w = Math.max(320, Math.min(4096, w & ~63)); // a multiple of 64: see Machines.screenSizeForWindow
+        w = Math.max(320, Math.min(4096, w & ~63)); // a multiple of 64: see Machines.SCREENS
         h = Math.max(240, Math.min(4096, h & ~7));
         macW = w;
         macH = h;
@@ -361,7 +340,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private void panAboveKeyboard() {
         float scale = 1, shift = 0;
         int w = display.getWidth(), h = display.getHeight();
-        if (imeBottom > 0 && fittedAboveIme == 0 && w > 0 && h > 0) {
+        if (imeBottom > 0 && w > 0 && h > 0) {
             int bar = keyBar.getVisibility() == View.VISIBLE ? keyBar.getHeight() : 0;
             int availH = root.getHeight() - imeBottom - bar, availW = root.getWidth();
             scale = Math.max(0.2f, Math.min(1f, Math.min((float) availH / h, (float) availW / w)));
@@ -374,7 +353,6 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
     /** The display in the Mac's screen's shape, as large as it fits above the key bar. */
     private void fit(int w, int h) {
-        h -= fittedAboveIme;
         if (keyBar != null && keyBar.getVisibility() == View.VISIBLE) h -= keyBar.getHeight();
         int dw = w, dh = (int) ((long) w * macH / macW);
         if (dh > h) {
@@ -387,7 +365,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             dh = h;
         }
         FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) display.getLayoutParams();
-        int gravity = fittedAboveIme > 0 || keyBar != null && keyBar.getVisibility() == View.VISIBLE ? Gravity.TOP | Gravity.CENTER_HORIZONTAL : Gravity.CENTER;
+        int gravity = keyBar != null && keyBar.getVisibility() == View.VISIBLE ? Gravity.TOP | Gravity.CENTER_HORIZONTAL : Gravity.CENTER;
         if (p.width != dw || p.height != dh || p.gravity != gravity) {
             p.width = dw;
             p.height = dh;
@@ -396,33 +374,20 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         }
     }
 
-    /**
-     * The menu's "Fit screen": the display fitted to what is visible now (above the keyboard when it
-     * is open, else the whole window), and with adaptive display on, the Mac's screen resized to that
-     * shape.
-     */
-    private void fitScreen() {
-        fittedAboveIme = imeBottom;
-        root.requestLayout();
-        root.post(this::panAboveKeyboard);
-        if (mac != null && mac.adaptiveDisplay && mac.screen != Machines.SCREEN_WIDE && Native.running()) {
-            int w = root.getWidth(), h = root.getHeight() - fittedAboveIme
-                - (keyBar.getVisibility() == View.VISIBLE ? keyBar.getHeight() : 0);
-            if (w >= 100 && h >= 100) {
-                int[] target = Machines.screenSizeForWindow(this, mac.screen, w, h);
-                if (target[0] != macW || target[1] != macH) resizeGuestTo(target[0], target[1], target[2], target[3]);
-            }
-        }
-        android.widget.Toast.makeText(this, fittedAboveIme > 0 ? R.string.fit_above_keyboard : R.string.fit_whole_window,
-            android.widget.Toast.LENGTH_SHORT).show();
-    }
-
     private void hideBars() {
         WindowInsetsController c = getWindow().getInsetsController();
         if (c != null) {
             c.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
             c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
         }
+    }
+
+    /**
+     * Where the Mac's CPUs run, again: Android moves an app that leaves the screen to its background cores, and the
+     * kernel (4.19 here) forgets the cores a thread asked for when it does.
+     */
+    private static void placeCpus(boolean big) {
+        Native.knob("HV_AFFINITY", Pad6.affinity(big));
     }
 
     private File machineDir() {
@@ -436,10 +401,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     /** Starts the Mac with its settings (the extras override them). */
     private void start() {
         mac = Machines.load(this, machineDir());
-        Rect bounds = getWindowManager().getCurrentWindowMetrics().getBounds();
-        lastWinW = bounds.width();
-        lastWinH = bounds.height();
-        int[] screen = Machines.screenSize(this, mac.screen, mac.adaptiveDisplay);
+        int[] screen = Machines.screenSize(mac.screen);
         Intent in = getIntent();
         display.mode = in.getIntExtra("touch", mac.touch);
         display.reverseScroll = mac.reverseScroll;
@@ -486,6 +448,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         MacService.start(this, mac.name);
         Native.setEnv("HAYATE_CPUS=" + macCpus);
         Native.setEnv("HV_CURSOR_SCALE=" + mac.cursorScale);
+        Native.setEnv("HV_AFFINITY=" + Pad6.affinity(mac.bigCores));
         Native.setEnv(Machines.ramFileEnv(this, mac.storageMemory, ram));
         // Apply selected custom Vulkan driver (e.g. Mesa Turnip via libadrenotools), if configured.
         String drvEnv = GpuDrivers.envForDriver(this, mac.gpuDriverId);
@@ -610,12 +573,6 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         if (r == 0) return;
         if (!mac.suspended()) new File(mac.dir, Machines.STATE_INFO).delete();
         if (r == 2) android.widget.Toast.makeText(this, R.string.resume_refused, android.widget.Toast.LENGTH_LONG).show();
-        // The window may have another shape than when it was suspended (folded, turned).
-        if (mac.adaptiveDisplay && mac.screen != Machines.SCREEN_WIDE && root.getWidth() > 0) {
-            lastWinW = root.getWidth();
-            lastWinH = root.getHeight();
-            applyAdaptiveResize();
-        }
     }
 
     /** The menu's Suspend: the whole Mac into a file beside its disk, then home; the next start goes on from it. */
@@ -766,8 +723,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         String name = mac != null ? mac.name : "Mac";
         wakeControls();
         int above = imeBottom + (keyBar.getVisibility() == View.VISIBLE ? keyBar.getHeight() : 0);
-        boolean canFit = mac != null && mac.adaptiveDisplay && mac.screen != Machines.SCREEN_WIDE;
-        sessionMenu.show(name, startedAt, !ended && Native.running(), display.mode, above, canFit, new SessionMenu.Actions() {
+        sessionMenu.show(name, startedAt, !ended && Native.running(), display.mode, above, new SessionMenu.Actions() {
             @Override
             public void keyboard() {
                 display.toggleKeyboard();
@@ -776,11 +732,6 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             @Override
             public void keyBar() {
                 setKeyBar(keyBar.getVisibility() != View.VISIBLE);
-            }
-
-            @Override
-            public void fitScreen() {
-                MainActivity.this.fitScreen();
             }
 
             @Override
@@ -859,7 +810,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             if (knob != null && knob.indexOf('=') > 0) {
                 try {
                     int r = Native.knob(knob.substring(0, knob.indexOf('=')), Integer.parseInt(knob.substring(knob.indexOf('=') + 1).trim()));
-                    android.util.Log.i("Hamachi", "knob " + knob + (r != 0 ? " set" : " unknown"));
+                    android.util.Log.i("iMacPad6", "knob " + knob + (r != 0 ? " set" : " unknown"));
                 } catch (NumberFormatException ignored) {
                 }
             }
@@ -961,19 +912,20 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         super.onResume();
         applyHud();
         if (mac != null) {
-            // Settings may have changed while away (input & adaptive display apply at once).
+            // Settings may have changed while away (input and the CPUs' cores apply at once).
             Machines.Mac now = Machines.load(this, mac.dir);
             display.reverseScroll = now.reverseScroll;
             display.speed = now.trackpadPercent / 100f;
             display.mode = now.touch;
             mac.name = now.name;
             mac.screen = now.screen;
-            mac.adaptiveDisplay = now.adaptiveDisplay;
             mac.gpuDriverId = now.gpuDriverId;
-            if (mac.adaptiveDisplay && mac.screen != Machines.SCREEN_WIDE && root.getWidth() > 0 && root.getHeight() > 0) {
-                lastWinW = root.getWidth();
-                lastWinH = root.getHeight();
-                applyAdaptiveResize();
+            mac.bigCores = now.bigCores;
+            if (Native.running()) {
+                placeCpus(mac.bigCores);
+                display.postDelayed(() -> { // Android may move the app back to the foreground's cores only after this
+                    if (!ended && Native.running()) placeCpus(mac.bigCores);
+                }, 2000);
             }
         }
     }

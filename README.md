@@ -1,243 +1,70 @@
-<p align="center"><img src="docs/images/hamachi-icon.svg" width="128" alt="Hamachi-emu icon"></p>
+<p align="center"><img src="docs/images/hamachi-icon.svg" width="128" alt="Ikon"></p>
 
-# Hamachi-emu 🍣
+# iMacPad6
 
-Hamachi-emu runs real Apple silicon macOS on an Android phone or tablet. You install it from inside the app, straight from Apple's servers, and it runs with GPU acceleration: Safari, YouTube, Maps and the rest of the built-in apps work on the phone in your hand.
+macOS Apple silicon di **Xiaomi Pad 6** (`pipa`, Snapdragon 870, Adreno 650). Hanya untuk tablet itu: di perangkat lain aplikasi menampilkan pemberitahuan dan tidak berjalan.
 
-<a id="video"></a>
+> **Ini versi modifikasi** dari [Hamachi-emu](https://github.com/ushiushim0/Hamachi-emu) karya ushiushim0, diubah sejak 26 Desember 2026. Hampir seluruh kerja intinya milik proyek asli.
 
-https://github.com/user-attachments/assets/dbb5d697-b6c6-4499-8644-3d547b0466fb
+> **Status: belum diuji di Pad 6 sungguhan.** Hamachi-emu 0.1.5.3 beta tercatat "sangat lambat" di tablet ini. Perubahan di bawah menyasar penyebabnya, tetapi belum ada angka kecepatan yang terukur.
 
-macOS 27 on a Galaxy Z Fold7. The cold start is shown at 5× speed and suspending at 4×; nothing else is sped up.
+## Yang diubah untuk Pad 6
 
-It isn't limited to the newest flagships. Any Android 13 device with an ARMv8.2 CPU and a Vulkan 1.2 GPU is a target, which covers most phones and tablets from 2018 on (see [Which devices](#which-devices)).
+| Bagian | Hamachi-emu | iMacPad6 |
+|---|---|---|
+| CPU Mac | Boleh berjalan di inti mana pun | Hanya di empat inti cepat (Cortex-A77, cpu4–7), maksimal 4 CPU. Bisa dimatikan untuk membandingkan. |
+| Instruksi SHA-3 dan JavaScript (`FJCVTZS`) | Dijalankan lewat fungsi C karena tidak ada di Cortex-A77 | Diterjemahkan langsung menjadi kode ARMv8.2 |
+| Layar Mac | 1920 × 1080 | 1280 × 800 secara bawaan (sekitar separuh piksel), 16:10 seperti panelnya. Pilihan lain: 1472 × 920, 1920 × 1200, 2880 × 1800. |
+| Panel | Mengikuti Android (sampai 144 Hz) | 60 Hz selama Mac tampil, sama dengan layar Mac |
+| Memori Mac | Di berkas penyimpanan pada perangkat 8 GB ke bawah | Di RAM bila memori bebas cukup, selain itu tetap di penyimpanan |
+| Driver GPU | Dipilih untuk tiap Mac | Turnip yang terpasang dipakai otomatis; daftar unduhan hanya untuk Adreno 650 |
 
-The app is in English, Japanese, Korean and Simplified Chinese.
+Ukuran layar tetap, jadi pilihan "layar adaptif" dan "Paskan layar" dihapus.
 
-> If something breaks, please [open an issue](../../issues) and attach the install log (the app has a button for it).
+## Kebutuhan
 
-## What runs
+- Xiaomi Pad 6 dengan Android 13 atau lebih baru. RAM 8 GB lebih baik; model 6 GB akan sesak.
+- Ruang kosong sekitar 45 GB saat memasang, sekitar 20 GB sesudahnya.
 
-The guest is an ordinary `VirtualMac2,1`, the same virtual Mac that Apple's own Virtualization framework creates, so macOS runs unmodified.
+## Memulai
 
-- **Safari and the web.** Browsing works, and YouTube plays 60 fps videos at 57–59 fps on the Galaxy Z Fold7 once the page has finished loading. The phone's own video decoder does the work (H.264, HEVC, VP9 and AV1, as far as the phone has them).
-- **Built-in apps.** Finder, Maps, Notes, Preview, Terminal, TextEdit and the other apps that come with macOS.
-- **macOS 26 and 27, Liquid Glass included.** The Mac's Metal drawing is translated to Vulkan and runs on the phone's GPU.
+1. Pasang `iMacPad6.apk`. Aplikasi ini terpisah dari Hamachi-emu dan tidak menimpanya.
+2. Ketuk **New Mac**. Bila muncul peringatan driver, ketuk **Choose a GPU driver** dan unduh yang bertanda **Recommended**. Tanpa Turnip layar Mac tetap hitam, karena driver bawaan hanya Vulkan 1.1.
+3. Pilih versi macOS, lalu mulai. Hamachi-emu mencatat sekitar satu jam di ponsel kelas atas; di Pad 6 bisa lebih lama. Biarkan aplikasi terbuka dan tablet diisi daya.
 
-One gap: you can't sign in to an Apple Account yet, so apps from the App Store can't be installed.
+## Agar lebih ringan
 
-macOS versions: the installer offers every Apple silicon restore image Apple has published, from macOS 12 Monterey to macOS 27. Tahoe 26.6.2, 27.2 and Ventura 13.0.1 are the tested ones. GPU acceleration is built for macOS 26 and later, and also works on macOS 13 (experimental). macOS 12, 14 and 15 have not been tried.
+- **Pakai Suspend, jangan Shut Down.** Setiap kali menyala, macOS mengerjakan tugas latar beberapa menit.
+- Matikan Siri dan Apple Intelligence.
+- Nyalakan **Reduce transparency** (System Settings > Accessibility > Display).
+- Matikan indeks Spotlight: `sudo mdutil -a -i off` (`on` untuk mengembalikan).
+- Di Terminal Mac: `curl -s http://10.0.2.4/.henge/lighten | sh` mengurangi animasi dan kerja latar.
+- Jangan sampai panas. Pengisian cepat saat dipakai dapat menurunkan kecepatan CPU.
+- Aplikasi dan halaman yang baru pertama dibuka selalu lebih lambat, karena kodenya sedang diterjemahkan.
+- Matikan Mac dengan Shut Down sebelum memperbarui aplikasi. Mac yang di-suspend hanya bisa dilanjutkan oleh versi yang sama.
 
-## Which devices
+## Melaporkan masalah
 
-| | Needed |
-|---|---|
-| Android | 13 or later, 64-bit (`arm64-v8a`) |
-| CPU | ARMv8.2 or later with FP16 and dot product. In practice that's Snapdragon 845 (2018) and newer, and other chips of the same generation. |
-| GPU | Vulkan 1.2. Adreno is the tested one; on Adreno you can also load a custom Turnip driver from the app. |
-| RAM | 8 GB or more is best. macOS 26 wants 4 GB of its own. |
-| Storage | About 45 GB free while installing, about 20 GB afterwards. |
+Buka **Settings > About iMacPad6 > Check this tablet**, lalu lampirkan berkasnya di [Issues](../../issues). Laporkan ke sini, bukan ke proyek asli.
 
-The GPU driver matters as much as the GPU. Some phones ship a driver that only offers Vulkan 1.1 (the Xiaomi Pad 6's Adreno 650 is one). On those, macOS installs and runs, but the screen stays black. On Adreno, the open-source Turnip driver fixes this: download it in the Mac's **GPU Drivers** and tap **Use**. Hamachi-emu warns you when your phone's own driver is too old, both before you install and in the Mac's settings.
+## Membangun
 
-Newer ARM CPUs have some instructions that older ones lack (SHA-512, SHA-3, complex-number math and a few others). macOS uses them because every Apple chip has them. When your CPU is missing one, Hamachi-emu runs it in software, so these phones still work, a little slower.
+Linux, tanpa Gradle: `./build-all.sh`. Rinciannya di [docs/BUILDING.md](docs/BUILDING.md). Perubahan engine ada di [engine/pad6.patch](engine/pad6.patch).
 
-### Phones and tablets tried so far
+## Lisensi dan kredit
 
-| Device | Chip and GPU | RAM | Hamachi-emu | Result |
-|---|---|---|---|---|
-| Samsung Galaxy Z Fold7 | Snapdragon 8 Elite, Adreno 830 | 12 GB | 0.2.0 | **Comfortable to use** |
-| Xiaomi Pad 6 | Snapdragon 870, Adreno 650 | 8 GB | 0.1.5.3 beta | **Very slow.** It installs and starts with a Turnip driver (see the note on drivers above), but it isn't fast enough for everyday use. |
-| A phone with Unisoc UMS9360 | Unisoc UMS9360 | 6 GB | 0.1.5.3 beta | **The install stopped.** 0.2.0 has a fix for this, not yet confirmed on this phone. |
+GPL-3.0-or-later ([LICENSE](LICENSE)); komponen pihak ketiga di [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-For now Hamachi-emu is comfortable only on high-end phones; making it lighter is ongoing work. No phone with a Mali, Xclipse or PowerVR GPU (Dimensity, Exynos and Tensor chips, for example) has shown the desktop yet, as far as we know.
+- [Hamachi-emu](https://github.com/ushiushim0/Hamachi-emu) dan [hamachi-engine](https://github.com/ushiushim0/hamachi-engine/tree/hamachi) oleh ushiushim0, dari [Henge](https://github.com/Leviidev/Henge)
+- [metal2vulkan](https://github.com/steelbrain/metal2vulkan) ([perubahan Hamachi-emu](https://github.com/ushiushim0/metal2vulkan/tree/hamachi))
+- `idevicerestore`, `libimobiledevice`, `libplist`, `libirecovery`, `usbmuxd`, `libzip`, `mbedtls`, [libslirp](https://gitlab.freedesktop.org/slirp/libslirp), [LZFSE](https://github.com/lzfse/lzfse), [libadrenotools](https://github.com/bylaws/libadrenotools)
 
-**Is your phone missing? [Send a device report](../../issues/new?template=device-report.yml).** It takes a few minutes, and "it didn't work" helps as much as "it works".
+## Penafian
 
-If you're not sure about your phone, **About Hamachi > Check this phone** in the app tests the CPU, memory and storage the way Hamachi-emu uses them, and you can share the result with us.
-
-## Getting started
-
-1. Download the APK from [Releases](../../releases) and install it.
-2. Open Hamachi-emu and tap **New Mac**.
-3. Pick a macOS version, a name, how much memory to give it and the disk size. The memory choices are colored by what your phone can spare.
-4. Start the install. It takes about an hour. Keep the app open and the phone plugged in.
-
-Once the Mac is installed, the restore image (12–25 GB) is deleted unless you chose to keep it. You can delete a kept one, or an unfinished download, under **Saved restore images** in the Mac's settings or in About Hamachi.
-
-## Using the Mac
-
-- Touch works two ways: tap where you point, or use the screen as a trackpad.
-- Tap to click, long-press to right-click, drag with two fingers to scroll, and tap with three fingers to show or hide the keyboard.
-- A key bar gives you `⌘` `⌥` `⌃` `⇧`, `Esc`, `Tab`, the arrow keys and common shortcuts.
-- Bluetooth or USB keyboards and mice work too.
-- The `⋯` button at the bottom right holds the session controls and settings. **Fit screen** there moves the Mac above the on-screen keyboard.
-- **Suspend**, in the same menu, saves the running Mac and closes it. Next time it goes on where you left off, open apps included, in a few seconds.
-- The screen is 1920 × 1080 (16:9) on every device by default. You can change it in each Mac's settings.
-- **Settings** on the home screen has a performance overlay: frame rate, CPU, memory, GPU and temperature over the Mac's screen, in the corner and with the opacity you choose.
-
-## Good to know
-
-- **Suspend instead of shutting down.** After every start macOS works through its background jobs; on the Galaxy Z Fold7 that keeps the Mac's cores busy for about four minutes. A suspended Mac skips this. It needs about 5 GB of free storage for a Mac with 4 GB of memory.
-- **Shut the Mac down before you update Hamachi-emu.** A suspended Mac can only go on in the version that suspended it. After an update it starts normally, and unsaved work is lost.
-- **First runs are slow.** Hamachi-emu translates the Mac's code the first time it runs, so a new app or a page you haven't opened before takes a while. It gets faster after that. The first few minutes after macOS setup are slow for the same reason.
-- **Turn off Siri.** Siri and Apple Intelligence keep a CPU core or more busy in the background. Switch them off during setup or later in System Settings.
-- **Lighter settings for slower phones.** macOS has two that can help. **Reduce transparency** (System Settings > Accessibility > Display) leaves out the blur behind menus, the Dock and sidebars. `sudo mdutil -a -i off` in Terminal stops Spotlight from indexing your files; Spotlight then no longer finds them. `on` instead of `off` brings it back.
-- **Heat.** Phones slow down a lot when they get hot, and charging under this load (fast charging above all) can cut the CPU speed sharply.
-- **Memory.** With 3 GB, macOS 26 and later compress memory and swap heavily after login. Give them 4 GB if your phone allows it.
-- **One Mac at a time.** You can keep several Macs, but only one can run at a time.
-
-## How it works
-
-- **CPU:** a JIT translates the Mac's ARM64 code and runs it. This is hamachi-engine, a fork of [Henge](https://github.com/Leviidev/Henge).
-- **GPU:** a paravirtual GPU takes the Mac's Metal commands and draws them with Vulkan through `metal2vulkan`.
-- **Devices:** disks, network, input and sound are virtio devices.
-- **Installer:** it restores macOS the way Apple's Virtualization framework does. It starts the boot ROM in DFU mode, runs `idevicerestore` over a virtual USB port, and has the restore signed by Apple's server.
-
-The package ID, `dev.hayate.android`, comes from an earlier name of the project.
-
-## Building
-
-The build runs on Windows with PowerShell and Git Bash, no Gradle. See [docs/BUILDING.md](docs/BUILDING.md). The engine comes from the `hamachi` branch of [hamachi-engine](https://github.com/ushiushim0/hamachi-engine/tree/hamachi), and the GPU translation from the `hamachi` branch of [metal2vulkan](https://github.com/ushiushim0/metal2vulkan/tree/hamachi). Both branches hold Hamachi-emu's changes.
-
-## License
-
-GNU General Public License v3.0 or later (`GPL-3.0-or-later`). The full text is in [LICENSE](LICENSE). Licenses and notices for the third-party parts are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-
-## Disclaimer
-
-- Hamachi-emu is **not affiliated with, endorsed by or sponsored by Apple Inc.**
-- macOS and the boot ROM are Apple's proprietary software. This project does **not distribute** them; the app downloads them from Apple directly to your device.
-- Apple's macOS license allows macOS to be virtualized only on Apple-branded hardware. Following Apple's license terms is your responsibility.
-- Hamachi-emu has nothing to do with **LogMeIn Hamachi**, the VPN.
-
-## Credits
-
-Hamachi-emu is built on these open-source projects (details in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)):
-
-- [Henge](https://github.com/Leviidev/Henge): the ARM64 macOS virtualization engine for iOS and its restore integration. hamachi-engine is a fork of it ([Hamachi-emu's changes](https://github.com/ushiushim0/hamachi-engine/tree/hamachi)).
-- [metal2vulkan](https://github.com/steelbrain/metal2vulkan): Metal to Vulkan shader and command translation ([Hamachi-emu's changes](https://github.com/ushiushim0/metal2vulkan/tree/hamachi)).
-- `idevicerestore`, `libimobiledevice`, `libplist`, `libirecovery`, `usbmuxd`, `libzip`, `mbedtls`: the macOS restore.
-- [libslirp](https://gitlab.freedesktop.org/slirp/libslirp): user-mode networking.
-- [LZFSE](https://github.com/lzfse/lzfse): compression.
-- [libadrenotools](https://github.com/bylaws/libadrenotools) (`linkernsbypass`) by Billy Laws: loading custom Adreno/Turnip Vulkan drivers.
+- **Tidak berafiliasi dengan, didukung, atau disponsori Apple Inc.** iMac, Mac dan macOS adalah merek dagang Apple. Juga tidak terkait dengan Xiaomi.
+- macOS dan boot ROM adalah perangkat lunak Apple dan tidak disertakan di sini; aplikasi mengunduhnya langsung dari Apple.
+- Lisensi macOS hanya mengizinkan virtualisasi pada perangkat keras bermerek Apple. Mematuhinya adalah tanggung jawab Anda.
 
 ---
 
-## 日本語
-
-**Hamachi-emu** は、Android のスマホやタブレットで本物の Apple シリコン版 macOS を動かすアプリです。macOS はアプリ内から Apple のサーバー経由で直接インストールでき、GPU アクセラレーションも効きます。Safari で Web を見たり、YouTube やマップを開いたりといったことが手元のスマホでできます。
-
-動いている様子は[上の動画](#video)で見られます（Galaxy Z Fold7 と macOS 27。通常の起動は 5 倍速、サスペンドは 4 倍速で、ほかは早送りなし）。
-
-最新のハイエンド機だけが対象ではありません。ARMv8.2 以降の CPU と Vulkan 1.2 対応の GPU を積んだ Android 13 以降の端末なら対象になります。2018 年ごろ以降のスマホやタブレットの多くがこれに当てはまります（[対応端末](#対応端末)）。
-
-アプリは日本語・英語・韓国語・簡体字中国語に対応しています。
-
-> うまくいかないときは [Issue](../../issues) を立てて、インストールログを添えてください（アプリに共有ボタンがあります）。
-
-### 動くもの
-
-中で動くのは、Apple 純正の仮想化機能が作るものと同じ仮想 Mac（`VirtualMac2,1`）です。macOS には手を加えていません。
-
-- **Safari と Web**: ふつうに閲覧でき、YouTube の 60 fps の動画は、Galaxy Z Fold7 ではページの読み込みが落ち着けば 57〜59 fps で再生できます。再生には端末の動画デコーダーを使います（H.264、HEVC、VP9、AV1 のうち、端末が対応しているもの）。
-- **標準アプリ**: Finder、マップ、メモ、プレビュー、ターミナル、テキストエディットなど、macOS に最初から入っているアプリが使えます。
-- **macOS 26・27 と Liquid Glass**: Mac の Metal の描画を Vulkan に変換し、スマホの GPU で描きます。
-
-ただし、Apple アカウントにはまだサインインできないため、App Store のアプリは入れられません。
-
-macOS のバージョンは、Apple が公開している Apple シリコン用の復元イメージ（macOS 12 Monterey〜macOS 27）をすべて選べます。動作を確認したのは Tahoe 26.6.2、27.2、Ventura 13.0.1 です。GPU アクセラレーションは macOS 26 以降向けで、macOS 13 でも実験的に使えます。macOS 12・14・15 は試していません。
-
-### 対応端末
-
-| | 必要なもの |
-|---|---|
-| Android | 13 以降、64 ビット（`arm64-v8a`） |
-| CPU | FP16 とドット積命令を備えた ARMv8.2 以降。目安は Snapdragon 845（2018 年）以降と、同世代のほかのチップ |
-| GPU | Vulkan 1.2 対応。確認済みは Adreno で、Adreno ではカスタムの Turnip ドライバも読み込めます |
-| メモリ | 8 GB 以上がおすすめです。macOS 26 だけで 4 GB 使います |
-| ストレージ | インストール中は約 45 GB、インストール後は約 20 GB |
-
-GPU は、ドライバも大事です。端末によっては、標準のドライバが Vulkan 1.1 までしか対応していません（Xiaomi Pad 6 の Adreno 650 など）。その場合、macOS のインストールや起動はできても、画面は黒いままです。Adreno なら、オープンソースの Turnip ドライバで表示できます。Mac の **GPU ドライバ** で Turnip をダウンロードし、**使用** をタップしてください。端末の標準ドライバが古いときは、インストールの前と Mac の設定で Hamachi-emu が警告します。
-
-新しい ARM CPU には、古い CPU にない命令（SHA-512、SHA-3、複素数演算など）があります。Apple のチップにはどれもあるので、macOS はこれらを使います。端末の CPU にない命令は Hamachi-emu がソフトウェアで代わりに実行するので、こうした端末でも、少し遅くはなりますが動きます。
-
-#### これまでに試した端末
-
-| 端末 | チップと GPU | メモリ | Hamachi-emu | 結果 |
-|---|---|---|---|---|
-| Samsung Galaxy Z Fold7 | Snapdragon 8 Elite、Adreno 830 | 12 GB | 0.2.0 | **快適に使える** |
-| Xiaomi Pad 6 | Snapdragon 870、Adreno 650 | 8 GB | 0.1.5.3 beta | **とても遅い。** Turnip ドライバ（表の上の説明を参照）を使えばインストールも起動もできますが、普段使いできる速さではありません。 |
-| Unisoc UMS9360 搭載のスマホ | Unisoc UMS9360 | 6 GB | 0.1.5.3 beta | **インストールが途中で止まった。** 0.2.0 で対策しましたが、この端末ではまだ確認できていません。 |
-
-今のところ快適に使えるのはハイエンド端末だけで、動作を軽くする作業を続けています。Mali、Xclipse、PowerVR の GPU を積んだ端末（Dimensity、Exynos、Tensor など）でデスクトップまで動いたという報告は、まだ届いていません。
-
-**お使いの端末が表にないときは、[動作報告](../../issues/new?template=device-report.yml)をお願いします。** 数分で終わります。「動かなかった」という報告も、同じくらい助かります。
-
-自分の端末で動くかわからないときは、アプリの **Hamachi について > この端末を診断** で、CPU・メモリ・ストレージを Hamachi-emu と同じ使い方で調べられます。結果はそのまま共有できます。
-
-### はじめかた
-
-1. [Releases](../../releases) から APK をダウンロードしてインストールします。
-2. Hamachi-emu を開いて **新しい Mac** をタップします。
-3. macOS のバージョン、名前、割り当てるメモリ、ディスクの大きさを選びます。メモリの選択肢は、端末の余裕に合わせて色分けされています。
-4. インストールを始めます。1 時間ほどかかるので、アプリを開いたまま充電しておいてください。
-
-復元イメージ（12〜25 GB）は、「残す」を選んでいなければ、インストールが終わると自動で削除されます。残したイメージや途中までのダウンロードは、Mac の設定か「Hamachi について」の **保存されている復元イメージ** から削除できます。
-
-### Mac の操作
-
-- タッチは、触れた場所を直接指す方法と、画面をトラックパッドとして使う方法を選べます。
-- タップでクリック、長押しで右クリック、2 本指のドラッグでスクロール、3 本指のタップでキーボードの表示・非表示です。
-- キーバーには `⌘` `⌥` `⌃` `⇧`、`Esc`、`Tab`、矢印キー、よく使うショートカットがあります。
-- Bluetooth や USB のキーボード・マウスも使えます。
-- 右下の `⋯` ボタンから、セッションの操作と設定を開けます。そこの **画面を合わせる** で、Mac の画面を画面キーボードの上に収められます。
-- 同じメニューの **中断** を選ぶと、動いている Mac の状態を保存して終了します。次に開くと、アプリを開いたままの状態から数秒で再開します。
-- 画面は、どの端末でも既定で 1920 × 1080（16:9）です。Mac ごとの設定で変えられます。
-- ホーム画面の **設定** で、フレームレート、CPU、メモリ、GPU、温度を Mac の画面に重ねて表示できます。表示する隅と背景の不透明度も選べます。
-
-### 知っておくとよいこと
-
-- **システム終了より中断がおすすめ**: macOS は起動するたびに裏でたまった処理を片づけます。Galaxy Z Fold7 では、CPU の高い負荷が約 4 分続きます。中断した Mac を再開すれば、この待ち時間がありません。メモリ 4 GB の Mac で約 5 GB の空き容量が必要です。
-- **Hamachi-emu を更新する前にシステム終了を**: 中断した Mac を再開できるのは、中断したときと同じバージョンの Hamachi-emu だけです。更新後は通常の起動になり、保存していない作業は失われます。
-- **初回は遅い**: Mac のコードは初めて動くときに変換するので、初めて開くアプリやページは時間がかかります。2 回目からは速くなります。macOS のセットアップ直後の数分が重いのも同じ理由です。
-- **Siri はオフに**: Siri と Apple Intelligence は裏で CPU コア 1 個分以上を使います。セットアップ中か、あとから「システム設定」でオフにしてください。
-- **動作が重いときの設定**: macOS の設定を 2 つ変えると、軽くなることがあります。「システム設定 > アクセシビリティ > ディスプレイ」の **透明度を下げる** をオンにすると、メニューや Dock、サイドバーの背景をぼかす処理がなくなります。ターミナルで `sudo mdutil -a -i off` を実行すると、Spotlight がファイルの索引を作らなくなります（Spotlight でファイルを探せなくなります）。`off` を `on` にすれば元に戻ります。
-- **発熱**: 端末は熱くなると大きく遅くなります。この負荷で充電すると（特に急速充電）、CPU の速度が大きく下がることがあります。
-- **メモリ**: 3 GB だと、macOS 26 以降はログイン後にメモリの圧縮とスワップが多くなります。端末に余裕があれば 4 GB を割り当ててください。
-- **同時に動かせるのは 1 台**: Mac は何台でも作れますが、同時に起動できるのは 1 台だけです。
-
-### しくみ
-
-- **CPU**: Mac の ARM64 コードを JIT で変換して実行します。[Henge](https://github.com/Leviidev/Henge) をフォークした hamachi-engine です。
-- **GPU**: 準仮想化 GPU が Mac の Metal のコマンドを受け取り、`metal2vulkan` を通して Vulkan で描きます。
-- **デバイス**: ディスク、ネットワーク、入力、音声は virtio デバイスです。
-- **インストーラー**: Apple の仮想化機能と同じ手順で復元します。ブート ROM を DFU モードで起動し、仮想 USB 越しに `idevicerestore` を動かして、Apple のサーバーで復元の署名を受けます。
-
-パッケージ ID の `dev.hayate.android` は、以前の名前の名残です。
-
-### ビルド
-
-Windows の PowerShell と Git Bash でビルドします（Gradle は使いません）。手順は [docs/BUILDING.md](docs/BUILDING.md)（英語）にあります。エンジンは [hamachi-engine](https://github.com/ushiushim0/hamachi-engine/tree/hamachi)、GPU の変換は [metal2vulkan](https://github.com/ushiushim0/metal2vulkan/tree/hamachi) の、どちらも `hamachi` ブランチを使います。Hamachi-emu で加えた変更はこれらのブランチにあります。
-
-### ライセンス
-
-GNU General Public License v3.0 以降（`GPL-3.0-or-later`）です。全文は [LICENSE](LICENSE)、同梱しているサードパーティ部品のライセンスと表示は [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) にあります。
-
-### 免責事項
-
-- Hamachi-emu は **Apple Inc. とは関係がなく**、Apple の承認や後援も受けていません。
-- macOS とブート ROM は Apple のソフトウェアです。このプロジェクトはこれらを **配布していません**。アプリが Apple から利用者の端末へ直接ダウンロードします。
-- Apple の macOS 使用許諾契約では、macOS の仮想化は Apple ブランドのハードウェア上でのみ認められています。使用許諾契約を守るのは利用者自身の責任です。
-- VPN 製品の **LogMeIn Hamachi** とは関係ありません。
-
-### クレジット
-
-Hamachi-emu は次のオープンソースプロジェクトをもとにしています（詳しくは [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。
-
-- [Henge](https://github.com/Leviidev/Henge): iOS 向けの ARM64 macOS 仮想化エンジンと、その復元処理。hamachi-engine はこのフォークです（[Hamachi-emu の変更](https://github.com/ushiushim0/hamachi-engine/tree/hamachi)）。
-- [metal2vulkan](https://github.com/steelbrain/metal2vulkan): Metal から Vulkan へのシェーダーとコマンドの変換（[Hamachi-emu の変更](https://github.com/ushiushim0/metal2vulkan/tree/hamachi)）。
-- `idevicerestore`、`libimobiledevice`、`libplist`、`libirecovery`、`usbmuxd`、`libzip`、`mbedtls`: macOS の復元処理。
-- [libslirp](https://gitlab.freedesktop.org/slirp/libslirp): ユーザーモードのネットワーク。
-- [LZFSE](https://github.com/lzfse/lzfse): 圧縮。
-- [libadrenotools](https://github.com/bylaws/libadrenotools)（`linkernsbypass`、Billy Laws 氏）: カスタムの Adreno/Turnip Vulkan ドライバの読み込み。
+**English:** a modified version of Hamachi-emu (changed since 26 December 2026) for the Xiaomi Pad 6 only. Not yet tested on a real Pad 6. Build with `./build-all.sh`; GPL-3.0-or-later; not affiliated with Apple.

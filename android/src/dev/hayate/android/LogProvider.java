@@ -12,9 +12,9 @@ import java.io.File;
 import java.io.FileNotFoundException;
 
 /** The logs LogShare hands to another app: read-only copies in the cache's shared-logs folder, by name
- *  (content://dev.hayate.android.logs/NAME), and only to an app the share grants them to (not exported). */
+ *  (content://app.imacpad6.pipa.logs/NAME), and only to an app the share grants them to (not exported). */
 public final class LogProvider extends ContentProvider {
-    static final String AUTHORITY = "dev.hayate.android.logs";
+    static final String AUTHORITY = "app.imacpad6.pipa.logs";
 
     static Uri uri(String name) {
         return new Uri.Builder().scheme("content").authority(AUTHORITY).appendPath(name).build();

@@ -30,6 +30,12 @@ public final class HomeActivity extends Activity {
         super.onCreate(saved);
         Ui.Page page = new Ui.Page(this, getString(R.string.app_name), null, false);
         builtDark = Ui.dark;
+        if (!Pad6.is()) {
+            TextView only = Ui.text(this, getString(R.string.pad6_only, android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL), 15, Ui.TEXT);
+            only.setPadding(Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6), 0);
+            page.column.addView(only);
+            return;
+        }
         // The title, with Settings (look, performance overlay, About) on its right.
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
@@ -66,14 +72,14 @@ public final class HomeActivity extends Activity {
     @Override
     protected void onNewIntent(Intent in) {
         super.onNewIntent(in);
-        if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+        if (list != null && (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             debugOpen(in);
             if (in.getStringExtra("debug_open") != null && in.getStringExtra("debug_open").startsWith("theme=")) recreate();
         }
     }
 
     /** Debug builds only, for screenshots from adb (no taps there):
-        am start -n dev.hayate.android/.HomeActivity --es debug_open new|settings|app_settings|gpu|about|theme=0..2|diagnose|install=BUILD [--es name N --es env "K=V;K=V"] */
+        am start -n app.imacpad6.pipa/dev.hayate.android.HomeActivity --es debug_open new|settings|app_settings|gpu|about|theme=0..2|diagnose|install=BUILD [--es name N --es env "K=V;K=V"] */
     private void debugOpen(Intent in) {
         String what = in != null ? in.getStringExtra("debug_open") : null;
         if (what == null) return;
@@ -101,7 +107,7 @@ public final class HomeActivity extends Activity {
             return;
         }
         Ui.styleWindow(this, Ui.PAGE);
-        refresh();
+        if (list != null) refresh(); // null: another device, which only gets the notice
     }
 
     private void refresh() {

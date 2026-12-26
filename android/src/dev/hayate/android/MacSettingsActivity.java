@@ -78,15 +78,16 @@ public final class MacSettingsActivity extends Activity {
             mac.ramMb = v;
             save();
         });
-        TextView cpuWarning = Ui.text(this, getString(R.string.settings_cpus_heavy), 13, Ui.WARN);
-        cpuWarning.setVisibility(Machines.heavyCpus(mac.cpus) ? View.VISIBLE : View.GONE);
-        cpuWarning.setPadding(0, Ui.dp(this, 2), 0, Ui.dp(this, 6));
         Ui.sliderRow(hw, getString(R.string.settings_macos_cpus), 1, Machines.maxCpus(), 1, mac.cpus,
             v -> getString(R.string.settings_cpus_value, v), v -> {
                 mac.cpus = v;
                 save();
-                cpuWarning.setVisibility(Machines.heavyCpus(v) ? View.VISIBLE : View.GONE);
-            }).addView(cpuWarning);
+            });
+        Switch bigCores = Ui.toggleRow(hw, getString(R.string.settings_big_cores), getString(R.string.settings_big_cores_note), mac.bigCores);
+        bigCores.setOnCheckedChangeListener((b, on) -> {
+            mac.bigCores = on;
+            save();
+        });
         Switch onStorage = Ui.toggleRow(hw, getString(R.string.settings_storage_memory), getString(R.string.settings_storage_memory_note), mac.storageMemory);
         onStorage.setOnCheckedChangeListener((b, on) -> {
             mac.storageMemory = on;
@@ -97,34 +98,16 @@ public final class MacSettingsActivity extends Activity {
         // Display
         col.addView(Ui.heading(this, getString(R.string.settings_section_display)));
         LinearLayout scr = Ui.card(this);
-        final TextView[] resValueRef = new TextView[1];
-        final Switch[] adaptiveRef = new Switch[1];
-        Runnable updateResLabel = () -> {
-            int[] s = Machines.screenSize(this, mac.screen, mac.adaptiveDisplay);
-            if (resValueRef[0] != null) {
-                resValueRef[0].setText(s[0] + " × " + s[1] + (s[2] > 0 ? " · HiDPI" : ""));
-            }
-            if (adaptiveRef[0] != null) {
-                View rowBox = (View) adaptiveRef[0].getParent();
-                setRowEnabled(rowBox, mac.screen != Machines.SCREEN_WIDE);
-            }
-        };
-        resValueRef[0] = Ui.choiceRow(scr, getString(R.string.settings_resolution), "",
-            new String[] {getString(R.string.settings_res_standard), getString(R.string.settings_res_sharp), getString(R.string.settings_res_wide)},
+        TextView[] resValue = new TextView[1];
+        resValue[0] = Ui.choiceRow(scr, getString(R.string.settings_resolution), sizeLabel(),
+            new String[] {getString(R.string.settings_res_light), getString(R.string.settings_res_medium),
+                getString(R.string.settings_res_standard), getString(R.string.settings_res_sharp)},
             mac.screen, v -> {
                 mac.screen = v;
                 save();
-                updateResLabel.run();
+                resValue[0].setText(sizeLabel());
             });
-        Switch adaptive = Ui.toggleRow(scr, getString(R.string.settings_adaptive_title), null, mac.adaptiveDisplay);
-        adaptiveRef[0] = adaptive;
-        adaptive.setOnCheckedChangeListener((b, on) -> {
-            mac.adaptiveDisplay = on;
-            save();
-            updateResLabel.run();
-        });
         col.addView(scr);
-        updateResLabel.run();
 
         // GPU Driver
         col.addView(Ui.heading(this, getString(R.string.settings_section_gpu)));
@@ -246,6 +229,11 @@ public final class MacSettingsActivity extends Activity {
         if (running) deleteRow.setAlpha(0.45f);
         Ui.addRow(manageSec, deleteRow);
         col.addView(manageSec);
+    }
+
+    private String sizeLabel() {
+        int[] s = Machines.screenSize(mac.screen);
+        return s[0] + " × " + s[1] + (s[2] > 0 ? " · HiDPI" : "");
     }
 
     private void confirmDelete(long usedBytes) {

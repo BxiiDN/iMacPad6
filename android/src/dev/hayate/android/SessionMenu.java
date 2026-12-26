@@ -24,7 +24,6 @@ final class SessionMenu {
 
         void keyBar();
 
-        void fitScreen();
 
         void touchMode();
 
@@ -63,9 +62,8 @@ final class SessionMenu {
         lastFrames = -1;
     }
 
-    /** {@code above}: pixels at the bottom the keyboard and key bar cover; {@code canFit}: the Mac's screen
-     *  follows the window (with a fixed size, "Fit screen" has nothing to do and is greyed). */
-    void show(String name, long startedAt, boolean running, int touchMode, int above, boolean canFit, Actions act) {
+    /** {@code above}: pixels at the bottom the keyboard and key bar cover. */
+    void show(String name, long startedAt, boolean running, int touchMode, int above, Actions act) {
         hide();
         shade = new FrameLayout(a);
         shade.setBackgroundColor(0x40000000);
@@ -110,16 +108,6 @@ final class SessionMenu {
 
         LinearLayout tiles2 = new LinearLayout(a);
         tiles2.setPadding(0, Ui.dp(a, 4), 0, Ui.dp(a, 12));
-        View fit = tile(R.drawable.ic_fit_screen, a.getString(R.string.menu_fit_screen), Ui.TEXT, v -> {
-            if (!canFit) {
-                android.widget.Toast.makeText(a, R.string.menu_fit_fixed, android.widget.Toast.LENGTH_LONG).show();
-                return;
-            }
-            hide();
-            act.fitScreen();
-        });
-        if (!canFit) fit.setAlpha(0.35f);
-        tiles2.addView(fit, tileParams(false));
         tiles2.addView(tile(R.drawable.ic_settings, a.getString(R.string.menu_settings), Ui.TEXT, v -> {
             hide();
             act.settings();

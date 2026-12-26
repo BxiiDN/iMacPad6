@@ -1,0 +1,37 @@
+name: Build iMacPad6.apk
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: 21}
+      - name: Tools
+        run: |
+          sudo apt-get update && sudo apt-get install -y ninja-build
+          rustup target add aarch64-linux-android
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+      # Without these two secrets each run signs with a new key, and Android refuses to update an installed app with it.
+      - name: Signing key
+        env:
+          KEYSTORE: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+        run: |
+          if [ -n "$KEYSTORE" ]; then
+            mkdir -p ../imacpad6-keys
+            printf %s "$KEYSTORE" | base64 -d > ../imacpad6-keys/imacpad6.keystore
+            printf %s "$KEYSTORE_PASS" > ../imacpad6-keys/keystore.pass
+          fi
+      - run: ./build-all.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iMacPad6
+          path: build/android-apk/iMacPad6.apk

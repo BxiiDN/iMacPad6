@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Hamachi (development name Hayate): a virtual Mac on Android (libhayate.so). Debuggable, so that
-     `adb shell run-as dev.hayate.android` can reach its files (the machine lives in them). -->
+<!-- iMacPad6 (Hamachi-emu for the Xiaomi Pad 6 only): a virtual Mac on Android (libhayate.so). The app is
+     installed as app.imacpad6.pipa (build-apk.sh renames the package), beside Hamachi-emu. Debuggable, so that
+     `adb shell run-as app.imacpad6.pipa` can reach its files (the machine lives in them). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="dev.hayate.android">
     <!-- Loopback + external GPU driver downloads (e.g. Mesa Turnip from GitHub Releases). -->
@@ -26,7 +27,7 @@
         <!-- Logs handed to the app the user shares them with (LogShare): not exported, read-only, per-share grants. -->
         <provider
             android:name=".LogProvider"
-            android:authorities="dev.hayate.android.logs"
+            android:authorities="app.imacpad6.pipa.logs"
             android:exported="false"
             android:grantUriPermissions="true" />
         <!-- The home screen: the Macs and their settings. -->
@@ -66,15 +67,15 @@
             android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|uiMode" />
         <!-- The Mac: its own process (the engine holds one machine per process) and task. Exported so
-             `adb shell am start -n dev.hayate.android/.MainActivity` can start one. -->
+             `adb shell am start -n app.imacpad6.pipa/dev.hayate.android.MainActivity` can start one. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:process=":vm"
-            android:taskAffinity="dev.hayate.android.vm"
+            android:taskAffinity="app.imacpad6.pipa.vm"
             android:launchMode="singleTask"
             android:resizeableActivity="true"
-            android:screenOrientation="unspecified"
+            android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode"
             android:windowSoftInputMode="adjustNothing|stateAlwaysHidden"
             android:theme="@style/Theme.Hamachi.Fullscreen">
