@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/images/hamachi-icon.svg" width="128" alt="Ikon"></p>
+<p align="center"><img src="docs/images/imacpad6-icon.svg" width="128" alt="Logo iMacPad6"></p>
 
 # iMacPad6
 
