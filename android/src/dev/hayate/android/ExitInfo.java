@@ -75,6 +75,15 @@ final class ExitInfo {
         return s.toString();
     }
 
+    /** Whether something else than the app killed the ":vm" process after `since` (ms), the last time it ended. */
+    static boolean killedSince(Context c, long since) {
+        List<ApplicationExitInfo> l = vmExits(c, 1);
+        if (l.isEmpty() || l.get(0).getTimestamp() < since) return false;
+        ApplicationExitInfo e = l.get(0);
+        return e.getReason() == ApplicationExitInfo.REASON_LOW_MEMORY
+            || e.getReason() == ApplicationExitInfo.REASON_SIGNALED && e.getStatus() == 9 && marked(c, e.getTimestamp()) == null;
+    }
+
     /** The last end of the ":vm" process after `since` (ms), in the user's words, or null. */
     static String lastSince(Context c, long since) {
         List<ApplicationExitInfo> l = vmExits(c, 1);

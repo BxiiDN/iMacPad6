@@ -412,12 +412,12 @@ public final class HomeActivity extends Activity {
         }
         Integer setup = setups.get(m.dir.getAbsolutePath());
         if (setup == null || isRunning || problem != null || m.suspended()) return;
-        if (setup == MacSetup.NEEDED || setup == MacSetup.WAITING) {
+        if (setup == MacSetup.NEEDED || setup == MacSetup.LOCKED || setup == MacSetup.WAITING) {
             Ui.spacer(c, 12);
-            c.addView(Ui.text(this, getString(setup == MacSetup.NEEDED ? R.string.home_setup_needed : R.string.home_setup_waiting), 13,
-                setup == MacSetup.NEEDED ? Ui.TEXT : Ui.GOOD));
+            c.addView(Ui.text(this, getString(setup == MacSetup.NEEDED ? R.string.home_setup_needed
+                : setup == MacSetup.LOCKED ? R.string.home_setup_locked : R.string.home_setup_waiting), 13, setup == MacSetup.WAITING ? Ui.GOOD : Ui.TEXT));
         }
-        if (setup == MacSetup.NEEDED) {
+        if (setup == MacSetup.NEEDED || setup == MacSetup.LOCKED) {
             Ui.spacer(c, 10);
             c.addView(Ui.pill(this, R.drawable.ic_check, getString(R.string.home_setup_go), false,
                 v -> startActivity(new Intent(this, SetupActivity.class).putExtra("dir", m.dir.getAbsolutePath()))), wrap());

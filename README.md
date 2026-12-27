@@ -38,9 +38,16 @@ Ukuran layar tetap, jadi pilihan "layar adaptif" dan "Paskan layar" dihapus.
 
 Halaman bahasa dan Setup Assistant macOS lambat di tablet ini. Di Home, ketuk **Set up before starting** saat Mac mati, lalu isi nama, sandi, dan bahasa. Bisa untuk Mac baru dan untuk Mac yang berhenti di halaman bahasa.
 
-Aplikasi menaruh dua berkas kecil di disk Mac: `.AppleSetupDone` supaya macOS melewati setup-nya, dan satu tugas yang membuat akun pada start berikutnya lalu menghapus dirinya sendiri. Sandi tersimpan sebagai teks biasa di disk Mac sampai akun selesai dibuat, jadi pakai sandi khusus untuk Mac ini.
+Isinya dua berkas kecil di disk Mac: `.AppleSetupDone` supaya macOS melewati setup-nya, dan satu tugas yang membuat akun pada start berikutnya lalu menghapus dirinya sendiri. Sandi tersimpan sebagai teks biasa di sana sampai akun selesai dibuat, jadi pakai sandi khusus untuk Mac ini.
 
-Sebelum menulis, isi lama setiap blok disimpan dulu, sehingga penulisan yang terputus dikembalikan. Disk yang tidak dikenali tidak disentuh. Penulisannya sudah diperiksa pada volume APFS asli dari Apple, tetapi belum dengan start macOS penuh di Pad 6.
+Aplikasi memilih sendiri cara menulisnya:
+
+- **Disk tidak terenkripsi:** aplikasi menulis langsung saat Mac mati. Isi lama setiap blok disimpan dulu, sehingga penulisan yang terputus dikembalikan.
+- **Disk terenkripsi (misalnya macOS 13):** hanya macOS yang bisa membukanya. Start berikutnya masuk sebentar ke mode *single-user* milik macOS sendiri, dan aplikasi mengetikkan penulisannya lewat port serial. Mac lalu mulai ulang seperti biasa. Biarkan aplikasi terbuka selama itu; yang tampak hanya tulisan **Setting up macOS (1 of 3)** sampai **(3 of 3)**.
+
+Bila gagal, setup bawaan macOS muncul seperti biasa.
+
+Yang sudah diuji, di komputer (bukan di tablet): mode single-user menerima dan menjalankan skrip setup di sistem pemulihan macOS 13.6, 14.6.1, 15.6.1, 26.6.2, dan 27.3. Belum terbukti: macOS 12, pembuatan akun di Mac terpasang yang disknya terenkripsi, dan Xiaomi Pad 6 yang asli.
 
 Menu **···** saat Mac berjalan menunjukkan apakah akselerasi GPU menyala, dengan driver apa, dan apakah ada gambar yang terlewat.
 

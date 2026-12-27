@@ -201,14 +201,35 @@ final class Machines {
     static String ramFileEnv(Context c, boolean onStorage, int ramMb) {
         File f = new File(c.getFilesDir(), "mac-memory");
         f.delete(); // left by a Mac that was killed before the engine removed it
+        // Killed from outside with its memory in Android's swap last time: not again for a week.
+        long now = System.currentTimeMillis();
+        SharedPreferences p = prefs(c);
+        if (ExitInfo.killedSince(c, p.getLong("swapRun", Long.MAX_VALUE))) p.edit().putLong("swapKilled", now).commit();
+        p.edit().remove("swapRun").commit();
+        boolean swap = now - p.getLong("swapKilled", 0) > 7 * 86_400_000L;
         // With this much to spare, memory: file pages are written out and mapped again all the time, which is what makes it slow.
         if (onStorage && availableRamMb(c) >= ramMb + SPARE_RAM_MB) return "HV_RAM_FILE=memfd";
+        // A file's pages count as Android's cache: it drops them for others and reads them back, thousands a second, and
+        // kills the one it reads for when that is all it does. Its compressed swap, free, holds what does not fit instead.
+        if (onStorage && swap && availableRamMb(c) >= ramMb && availableRamMb(c) + freeSwapMb() / 2 >= ramMb + SPARE_RAM_MB) {
+            p.edit().putLong("swapRun", now).commit();
+            return "HV_RAM_FILE=memfd";
+        }
         if (onStorage && c.getFilesDir().getUsableSpace() > ((long) ramMb + 1024) << 20) return "HV_RAM_FILE=" + f.getAbsolutePath();
         return "HV_RAM_FILE=memfd";
     }
 
     /** What the engine and the GPU take beside the Mac's memory (translated code up to 1.5 GB with its tables), with some left for Android. */
     private static final int SPARE_RAM_MB = 2560;
+
+    private static long freeSwapMb() {
+        try {
+            for (String l : Files.readAllLines(new File("/proc/meminfo").toPath()))
+                if (l.startsWith("SwapFree:")) return Long.parseLong(l.replaceAll("[^0-9]", "")) >> 10;
+        } catch (java.io.IOException | RuntimeException ignored) {
+        }
+        return 0;
+    }
 
     private static long availableRamMb(Context c) {
         android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();

@@ -31,8 +31,15 @@ import java.util.zip.Deflater;
  */
 final class Apfs implements Closeable {
     /** The disk is not as this class knows it; the message is for the log. */
-    static final class Unsupported extends IOException {
+    static class Unsupported extends IOException {
         Unsupported(String why) {
+            super(why);
+        }
+    }
+
+    /** The volume is there, encrypted: only macOS, running, can read it. */
+    static final class Locked extends Unsupported {
+        Locked(String why) {
             super(why);
         }
     }
@@ -53,7 +60,7 @@ final class Apfs implements Closeable {
     // The newest checkpoint's: the container's superblock, the space manager (one object of one or more blocks), the volume.
     private long nxAt, xid, smAt, volAt;
     private int smBlocks;
-    private boolean folded;
+    private boolean folded, locked;
     private Tree files, omap;
 
     /** Opens the disk's Data volume. */
@@ -75,6 +82,7 @@ final class Apfs implements Closeable {
                     why.append(" [").append(e.getMessage()).append(']'); // one of the others may be it
                 }
             }
+            if (locked) throw new Locked("the Data volume is encrypted:" + why);
             throw new Unsupported("no usable Data volume:" + why);
         } catch (IOException | RuntimeException e) {
             f.close();
@@ -152,8 +160,12 @@ final class Apfs implements Closeable {
             long incompat = u64(v, 56), flags = u64(v, 264);
             why.append(" [volume: features ").append(Long.toHexString(incompat)).append(", flags ").append(Long.toHexString(flags))
                 .append(", snapshots ").append(u64(v, 216)).append(']');
+            if ((flags & 1) == 0) {
+                locked = true;
+                return false;
+            }
             // Case or normalization insensitive (its names are hashed then), and nothing else but what does not concern the tree.
-            if ((flags & 1) == 0 || (incompat & 9) == 0 || (incompat & ~0x9L) != 0 || u64(v, 216) != 0) return false;
+            if ((incompat & 9) == 0 || (incompat & ~0x9L) != 0 || u64(v, 216) != 0) return false;
             folded = (incompat & 1) != 0;
             omap = new Tree(u64(checked(u64(v, 128)), 48), null);
             files = new Tree(u64(v, 136), omap);

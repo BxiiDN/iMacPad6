@@ -464,7 +464,13 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         String env = in.getStringExtra("env");
         if (env != null) Native.setEnv(env);
         GpuState.keepLast(this);
-        int rc = Native.start(mac.dir.getAbsolutePath(), ram, args != null ? args : mac.bootArgs(), gpuLib, screen[0], screen[1], screen[2], screen[3]);
+        // A setup only macOS itself can write (MacSetup): this start is its single-user mode, and the engine types it in.
+        File script = new File(mac.dir, MacSetup.SCRIPT_FILE);
+        setup = was == null && args == null && script.exists() ? SETUP_RUNS : SETUP_NONE;
+        if (setup == SETUP_RUNS) Native.setEnv("HV_SETUP_SCRIPT=" + script.getAbsolutePath());
+        int rc = Native.start(mac.dir.getAbsolutePath(), ram, args != null ? args : mac.bootArgs() + (setup == SETUP_RUNS ? " -s" : ""), gpuLib, screen[0], screen[1], screen[2], screen[3]);
+        // Read by now. It has the password, and no start tries the same twice.
+        if (setup == SETUP_RUNS) script.delete();
         if (rc == -2) {
             stopped(getString(R.string.boot_missing_files, mac.dir.getAbsolutePath()));
             return;
@@ -507,6 +513,10 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                 goHome(true);
                 return;
             case Native.RUNNING:
+                if (setup != SETUP_NONE) {
+                    showSetup();
+                    break;
+                }
                 if (suspendingSince != 0) suspendFailed();
                 if (!resumeSeen) afterResume();
                 gpuFrames = Native.gpuFrames();
@@ -559,7 +569,8 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                 }
                 break;
             case Native.RESET:
-                restart();
+                if (setup != SETUP_NONE) endSetup();
+                else restart();
                 return;
             case Native.SHUT_DOWN:
                 stopped(getString(R.string.boot_shut_down, mac.name));
@@ -576,6 +587,64 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
     private final Runnable tick = this::showState;
 
+    // ---- The start that only does macOS's first setup ----
+
+    private static final int SETUP_NONE = 0, SETUP_RUNS = 1, SETUP_SAID = 2;
+    /** This process's Mac, so also what an activity made again finds. */
+    private static volatile int setup = SETUP_NONE;
+    private static String setupStatus = "", setupResult;
+    private static long setupSince;
+    /** With no word for this long, macOS will not say any more (its start takes a minute or two); then after its last word, to restart. */
+    private static final long SETUP_WAIT = 10 * 60_000, SETUP_RESTART = 45_000;
+
+    /** What the engine says of it, noted. */
+    private String readSetup() {
+        String s = Native.setupStatus();
+        if (setupSince == 0) setupSince = System.currentTimeMillis();
+        if (!s.equals(setupStatus)) {
+            setupStatus = s;
+            setupSince = System.currentTimeMillis();
+            MacSetup.log(this, "single-user mode: " + s, null);
+        }
+        if (setup == SETUP_RUNS && s.startsWith("result ")) {
+            setup = SETUP_SAID;
+            setupResult = s.substring(7).trim();
+        }
+        return s;
+    }
+
+    private void showSetup() {
+        String s = readSetup();
+        long now = System.currentTimeMillis();
+        bootPanel.setVisibility(View.VISIBLE);
+        bootTitle.setText(getString(setup == SETUP_SAID ? R.string.boot_setup_end : s.isEmpty() || s.equals("boot") ? R.string.boot_setup_start : R.string.boot_setup_write,
+            (now - startedAt) / 1000));
+        if (showLog) {
+            bootLog.setText(Native.console(40));
+            bootLogScroll.post(() -> bootLogScroll.fullScroll(View.FOCUS_DOWN));
+        }
+        // macOS started as usual (the words did not reach its kernel): so be it.
+        if (setup == SETUP_RUNS && Native.gpuFrames() > 120 && s.equals("boot")) {
+            MacSetup.log(this, "single-user mode: macOS started as usual", null);
+            setup = SETUP_NONE;
+            android.widget.Toast.makeText(this, R.string.boot_setup_not, android.widget.Toast.LENGTH_LONG).show();
+        } else if (now - setupSince > (setup == SETUP_SAID ? SETUP_RESTART : SETUP_WAIT)) endSetup();
+    }
+
+    /** The single-user Mac restarts, or says no more: on to the usual start, or why there was no setup. */
+    private void endSetup() {
+        readSetup();
+        if (setup == SETUP_RUNS) MacSetup.log(this, "single-user mode: ended without a result", null);
+        String r = setup == SETUP_SAID ? setupResult : "";
+        if (r.equals(MacSetup.OK) || r.equals(MacSetup.HAD)) {
+            MacSetup.markDone(mac.dir);
+            restart();
+            return;
+        }
+        stopped(getString(r.equals(MacSetup.EARLY) ? R.string.boot_setup_early : r.equals(MacSetup.TAKEN_NAME) ? R.string.setup_taken
+            : r.equals(MacSetup.NO_DATA) ? R.string.boot_setup_no_data : R.string.boot_setup_failed));
+    }
+
     /** Once the Mac runs: whether it went on where it was suspended; what was said of that state is used up with it. */
     private void afterResume() {
         resumeSeen = true;
@@ -587,7 +656,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
     /** The menu's Suspend: the whole Mac into a file beside its disk, then home; the next start goes on from it. */
     private void suspend() {
-        if (ended || mac == null || !Native.running() || suspendingSince != 0) return;
+        if (ended || mac == null || !Native.running() || suspendingSince != 0 || setup != SETUP_NONE) return;
         long need = Machines.suspendBytes(macRamMb);
         if (mac.dir.getUsableSpace() < need) {
             android.widget.Toast.makeText(this, getString(R.string.suspend_no_space, Ui.bytes(need)), android.widget.Toast.LENGTH_LONG).show();
@@ -1012,6 +1081,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         if (kc == KeyEvent.KEYCODE_BACK || kc == KeyEvent.KEYCODE_VOLUME_UP || kc == KeyEvent.KEYCODE_VOLUME_DOWN) return false;
         int code = Keys.code(e);
         if (code == 0 || !Native.running()) return false;
+        if (setup != SETUP_NONE) return true; // it would go into the shell's lines
         Keys.endShiftRun();
         if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) Native.key(code, true);
         else if (e.getAction() == KeyEvent.ACTION_UP) Native.key(code, false);

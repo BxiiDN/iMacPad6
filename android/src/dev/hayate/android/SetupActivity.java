@@ -28,6 +28,8 @@ public final class SetupActivity extends Activity {
     private boolean accountTyped, filling;
     private TextView error, go;
     private boolean working;
+    /** Its disk is encrypted: macOS itself writes the setup, in a start of its own. */
+    private boolean locked;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -69,7 +71,8 @@ public final class SetupActivity extends Activity {
         say(getString(R.string.setup_looking), null, Ui.DIM);
         run(() -> MacSetup.state(getApplicationContext(), mac.dir), state -> {
             clear();
-            if (state == MacSetup.NEEDED) form();
+            locked = state == MacSetup.LOCKED;
+            if (state == MacSetup.NEEDED || locked) form();
             else if (state == MacSetup.WAITING) ready();
             else if (state == MacSetup.DONE) say(getString(R.string.setup_done_before), getString(R.string.setup_done_before_body), Ui.GOOD);
             else cannot(getString(R.string.setup_unreadable));
@@ -214,10 +217,10 @@ public final class SetupActivity extends Activity {
 
         col.addView(Ui.heading(this, getString(R.string.setup_section_what)));
         LinearLayout w = Ui.card(this);
-        TextView t = Ui.text(this, getString(R.string.setup_what), 13.5f, Ui.TEXT);
+        TextView t = Ui.text(this, getString(locked ? R.string.setup_what_locked : R.string.setup_what), 13.5f, Ui.TEXT);
         t.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 6));
         w.addView(t);
-        TextView u = Ui.text(this, getString(R.string.setup_untested), 13.5f, Ui.WARN);
+        TextView u = Ui.text(this, getString(locked ? R.string.setup_untested_locked : R.string.setup_untested), 13.5f, Ui.WARN);
         u.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 14));
         w.addView(u);
         col.addView(w);
@@ -229,6 +232,15 @@ public final class SetupActivity extends Activity {
         Ui.spacer(col, 14);
         go = Ui.button(this, R.drawable.ic_check, getString(R.string.setup_go), Ui.PRIMARY_BG, v -> apply());
         col.addView(go, wide());
+        if (!locked) return;
+        Ui.spacer(col, 10);
+        TextView had = Ui.button(this, R.drawable.ic_check, getString(R.string.setup_had), Ui.CARD_ALT, v -> {
+            if (working) return;
+            MacSetup.markDone(mac.dir);
+            finish();
+        });
+        had.setTextColor(Ui.TEXT);
+        col.addView(had, wide());
     }
 
     private static final class Changed implements TextWatcher {
@@ -292,6 +304,10 @@ public final class SetupActivity extends Activity {
 
     private void failed(IOException e) {
         busy(false);
+        if (e instanceof MacSetup.Taken && error != null) {
+            wrong(getString(R.string.setup_taken));
+            return;
+        }
         clear();
         cannot(getString(e instanceof MacSetup.TooEarly ? R.string.setup_too_early : R.string.setup_failed));
     }
@@ -299,7 +315,7 @@ public final class SetupActivity extends Activity {
     // ---- What came of it ----
 
     private void ready() {
-        say(getString(R.string.setup_ready), getString(R.string.setup_ready_body), Ui.GOOD);
+        say(getString(R.string.setup_ready), getString(new File(mac.dir, MacSetup.SCRIPT_FILE).exists() ? R.string.setup_ready_body_locked : R.string.setup_ready_body), Ui.GOOD);
         page.column.addView(startButton(Ui.PRIMARY_BG), wide());
         Ui.spacer(page.column, 10);
         TextView back = Ui.button(this, R.drawable.ic_refresh, getString(R.string.setup_change), Ui.CARD_ALT, v -> {

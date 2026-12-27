@@ -25,6 +25,9 @@ final class Native {
     /** Sets an engine knob (HV_SWITCH_FLUSH...) while the Mac runs: 1 if the name is known. Test builds only use it. */
     static native int knob(String name, int value);
 
+    /** How far the setup in macOS's single-user shell is: "", "boot", "send", "run", "step ..." or "result ..." (HV_SETUP_SCRIPT). */
+    static native String setupStatus();
+
     static native void setSurface(Object surface);
 
     /** Dynamically resizes the guest display at runtime and notifies macOS. */

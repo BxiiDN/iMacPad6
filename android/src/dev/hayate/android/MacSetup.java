@@ -13,12 +13,24 @@ import java.util.TimeZone;
 
 /**
  * macOS's first setup, answered in the app before the Mac starts: Setup Assistant (its language page is the first) is slow
- * here. Two small files on the stopped Mac's disk do it: .AppleSetupDone, which keeps Setup Assistant away, and a launch
+ * here. Two small files on the Mac's disk do it: .AppleSetupDone, which keeps Setup Assistant away, and a launch
  * daemon that makes the account at the next start with macOS's own sysadminctl, and then deletes itself.
+ *
+ * <p>Where the disk's Data volume is not encrypted, the app writes them itself while the Mac is off. Where it is, only macOS
+ * can: the Mac starts once in its single-user mode, and the engine types a script into that shell which writes the same two
+ * files (android/host/serial_setup.c; {@link #script}). The Mac then restarts as usual.
  */
 final class MacSetup {
-    /** What the disk says: the setup is still to do, waits for the next start, was done; or the disk cannot be read. */
-    static final int NEEDED = 0, WAITING = 1, DONE = 2, UNREADABLE = 3;
+    /**
+     * What the disk says: the setup is still to do, waits for the next start, was done; or the disk cannot be read.
+     * LOCKED: it is encrypted, so whether the setup was done is not known, but it can be done from here.
+     */
+    static final int NEEDED = 0, WAITING = 1, DONE = 2, UNREADABLE = 3, LOCKED = 4;
+
+    /** In an encrypted Mac's folder: the script for the next start (it goes when that start has read it); and that it was done. */
+    static final String SCRIPT_FILE = "setup.sh", DONE_MARK = "setup.done";
+    /** What the script's last line can be. */
+    static final String OK = "ok", HAD = "done", TAKEN_NAME = "taken", EARLY = "early", NO_DATA = "nodata", FAILED = "failed";
 
     /** In a Mac's folder, while its disk is written: the old blocks. */
     static final String JOURNAL = "disk.journal";
@@ -27,6 +39,7 @@ final class MacSetup {
 
     private static final String DB = "private/var/db", DAEMONS = "Library/LaunchDaemons";
     private static final String DONE_FILE = ".AppleSetupDone", CHOOSER = ".RunLanguageChooserToo", DAEMON = "app.imacpad6.setup.plist";
+    private static final String USERS = DB + "/dslocal/nodes/Default/users";
 
     /** The answers. */
     static final class Answers {
@@ -38,6 +51,13 @@ final class MacSetup {
     static final class TooEarly extends IOException {
         TooEarly() {
             super("no folders for it yet");
+        }
+    }
+
+    /** The Mac has an account of this name, from a setup that was not finished. */
+    static final class Taken extends IOException {
+        Taken() {
+            super("the account name is taken");
         }
     }
 
@@ -54,12 +74,16 @@ final class MacSetup {
 
     /** What the disk of a Mac that does not run says. Reads it: not for the UI thread. */
     static synchronized int state(Context c, File dir) {
+        if (new File(dir, SCRIPT_FILE).exists()) return WAITING;
+        if (new File(dir, DONE_MARK).exists()) return DONE;
         try {
             recover(dir);
             try (Apfs d = Apfs.open(disk(dir))) {
                 if (d.exists(DAEMONS + "/" + DAEMON)) return WAITING;
                 return d.exists(DB + "/" + DONE_FILE) ? DONE : NEEDED;
             }
+        } catch (Apfs.Locked e) {
+            return LOCKED;
         } catch (IOException e) {
             log(c, "look", e);
             return UNREADABLE;
@@ -73,6 +97,7 @@ final class MacSetup {
             undo(c, dir);
             try (Apfs d = Apfs.open(disk)) {
                 if (!d.exists(DB) || !d.exists("Library")) throw new TooEarly();
+                if (d.exists(USERS + "/" + a.account + ".plist")) throw new Taken();
                 if (!d.exists(DAEMONS)) d.createFolder("Library", "LaunchDaemons", 0755);
                 d.create(DAEMONS, DAEMON, 0644, plist(a).getBytes(StandardCharsets.UTF_8));
                 if (!d.exists(DB + "/" + DONE_FILE)) d.create(DB, DONE_FILE, 0644, new byte[0]);
@@ -87,6 +112,14 @@ final class MacSetup {
             } catch (IOException e) {
                 log(c, "language chooser", e);
             }
+        } catch (Apfs.Locked e) {
+            File f = new File(dir, SCRIPT_FILE), part = new File(dir, SCRIPT_FILE + ".part");
+            try (FileOutputStream o = new FileOutputStream(part)) {
+                o.write(script(a).getBytes(StandardCharsets.UTF_8));
+                o.getFD().sync();
+            }
+            if (!part.renameTo(f)) throw new IOException("cannot keep the answers");
+            log(c, "for the next start, in single-user mode", null);
         } catch (IOException e) {
             log(c, "write", e);
             throw e;
@@ -95,6 +128,11 @@ final class MacSetup {
 
     /** Takes a setup that waits off the disk again: macOS asks itself then. Nothing when none waits. */
     static synchronized void undo(Context c, File dir) throws IOException {
+        new File(dir, SCRIPT_FILE + ".part").delete();
+        if (new File(dir, SCRIPT_FILE).delete()) {
+            log(c, "taken back", null);
+            return;
+        }
         recover(dir);
         File disk = disk(dir);
         try (Apfs d = Apfs.open(disk)) {
@@ -104,6 +142,14 @@ final class MacSetup {
             d.commit(disk, new File(dir, JOURNAL));
         }
         log(c, "taken back", null);
+    }
+
+    /** The user says so, or macOS did: an encrypted disk does not tell. */
+    static void markDone(File dir) {
+        try {
+            new File(dir, DONE_MARK).createNewFile();
+        } catch (IOException ignored) { // asked again, then
+        }
     }
 
     static void log(Context c, String what, Exception e) {
@@ -192,6 +238,40 @@ final class MacSetup {
             locale += "_" + a.region;
         }
         return daemon("app.imacpad6.setup", "/bin/sh", "-c", SCRIPT, "setup", a.account, a.fullName, a.password, language, locale, a.zone, a.logIn ? "1" : "0");
+    }
+
+    /*
+     * What macOS's single-user shell (sh, as root) reads. $T: what the engine knows the lines meant for it by. macOS
+     * mounts the Data volume itself, as launchd's own words for that shell say to. .AppleSetupDone comes last: until then
+     * the Mac is as it was.
+     */
+    private static final String SINGLE_USER =
+        "PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH\n"
+        + "D=/System/Volumes/Data; B=$D/private/var/db; L=$D/Library/LaunchDaemons; F=$L/" + DAEMON + "\n"
+        + "step() { echo; echo \"$T step $*\"; }\n"
+        + "end() { cd /; sync; sync; for i in 1 2 3; do echo; echo \"$T result $1\"; sleep 1; done; reboot; sleep 60; reboot -q; sleep 60; }\n"
+        + "put() {\n"
+        + "mkdir -p \"$L\" && printf '%s' \"$P\" >\"$F.part\" && [ \"$(cat \"$F.part\")\" = \"$P\" ] || return 1\n"
+        + "chown 0:0 \"$L\" \"$F.part\" && chmod 755 \"$L\" && chmod 644 \"$F.part\" && mv -f \"$F.part\" \"$F\" && sync || return 1\n"
+        + "rm -f \"$B/" + CHOOSER + "\"; : >\"$B/" + DONE_FILE + "\" && [ -s \"$F\" ] && [ -e \"$B/" + DONE_FILE + "\" ]\n"
+        + "}\n"
+        + "step mount\n"
+        + "mount -P 1; /usr/libexec/init_data_protection; mount -P 2\n"
+        + "step write\n"
+        + "if ! mount | grep -q \" on $D \"; then end " + NO_DATA + "\n"
+        + "elif [ ! -d \"$B\" ] || [ ! -d \"$D/Library\" ]; then end " + EARLY + "\n"
+        + "elif [ -e \"$B/" + DONE_FILE + "\" ] && [ ! -e \"$F\" ]; then end " + HAD + "\n"
+        + "elif [ -e \"$D/" + USERS + "/$U.plist\" ]; then end " + TAKEN_NAME + "\n"
+        + "elif put; then end " + OK + "\n"
+        + "else rm -f \"$F\" \"$F.part\" \"$B/" + DONE_FILE + "\"; end " + FAILED + "; fi\n";
+
+    static String script(Answers a) {
+        // Without its last line's end, which $(cat) takes off.
+        return "U=" + quoted(a.account) + "\nP=" + quoted(plist(a).trim()) + "\n" + SINGLE_USER;
+    }
+
+    private static String quoted(String s) {
+        return "'" + s.replace("'", "'\\''") + "'";
     }
 
     /** A launch daemon's file: that command, as root, when macOS starts. */
