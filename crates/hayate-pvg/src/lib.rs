@@ -23,6 +23,7 @@ pub mod passdump;
 pub mod pipeline;
 pub mod replay;
 pub mod screen;
+mod cores;
 mod state;
 pub mod swapchain;
 
@@ -118,6 +119,10 @@ fn log(msg: &str) {
 
 impl Worker {
     fn run(mut self, jobs: std::sync::mpsc::Receiver<Job>) {
+        // Before the first pipeline: the compiles' threads take this one's cores (cores.rs).
+        if let Some(where_) = cores::follow_guest() {
+            log(&where_);
+        }
         loop {
             // A command, or the waiter's word that the GPU finished something: no polling, and never
             // blocked on the GPU while a command could be recorded.

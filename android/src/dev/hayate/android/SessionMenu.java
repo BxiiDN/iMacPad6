@@ -86,6 +86,7 @@ final class SessionMenu {
         status.setTypeface(Ui.medium());
         status.setPadding(0, Ui.dp(a, 2), 0, 0);
         panel.addView(status);
+        if (running) gpuLine(panel);
 
         int touchIcon = touchMode == Machines.TOUCH_TRACKPAD ? R.drawable.ic_trackpad
             : touchMode == Machines.TOUCH_NATIVE ? R.drawable.ic_touch : R.drawable.ic_pointer;
@@ -161,6 +162,24 @@ final class SessionMenu {
         root.addView(shade, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         shade.animate().alpha(1f).setDuration(100).start();
         if (running) tick(startedAt);
+    }
+
+    /** Whether the GPU draws the Mac, and with which driver: added once the engine's log is read. */
+    private void gpuLine(LinearLayout panel) {
+        TextView t = Ui.text(a, "", 12.5f, Ui.DIM);
+        t.setPadding(0, Ui.dp(a, 2), 0, 0);
+        t.setVisibility(View.GONE);
+        panel.addView(t);
+        android.content.Context app = a.getApplicationContext();
+        new Thread(() -> {
+            GpuState s = GpuState.read(app);
+            String words = s.words(app);
+            if (words != null) t.post(() -> {
+                t.setText(words);
+                t.setTextColor(s.good() ? Ui.DIM : Ui.WARN);
+                t.setVisibility(View.VISIBLE);
+            });
+        }, "gpu-state").start();
     }
 
     private void tick(long startedAt) {

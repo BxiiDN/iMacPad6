@@ -109,6 +109,10 @@
     <string name="menu_running">Running</string>
     <string name="menu_stopped">Stopped</string>
     <string name="menu_status_format">Running · %1$s%2$s</string>
+    <string name="gpu_state_on">GPU acceleration on · %1$s · Vulkan %2$s</string>
+    <string name="gpu_state_off">GPU acceleration off: no Vulkan driver works. Choose Turnip in this Mac\'s settings, GPU Driver.</string>
+    <string name="gpu_state_fell_back">The chosen driver did not load; the tablet\'s own is used.</string>
+    <string name="gpu_state_left_out">Some pictures were left out while the GPU was still preparing them. Restarting macOS once usually brings them back.</string>
     <string name="menu_shutdown">Shut Down…</string>
     <string name="menu_force_stop">Force Stop</string>
     <string name="menu_shutdown_hint">Shut Down presses the Mac\'s power button so macOS asks whether to Shut Down, Restart, or Sleep.</string>

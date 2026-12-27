@@ -462,6 +462,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         if (drvEnv != null) Native.setEnv(drvEnv);
         String env = in.getStringExtra("env");
         if (env != null) Native.setEnv(env);
+        GpuState.keepLast(this);
         int rc = Native.start(mac.dir.getAbsolutePath(), ram, args != null ? args : mac.bootArgs(), gpuLib, screen[0], screen[1], screen[2], screen[3]);
         if (rc == -2) {
             stopped(getString(R.string.boot_missing_files, mac.dir.getAbsolutePath()));

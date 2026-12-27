@@ -43,8 +43,8 @@ final class LogShare {
                 }
                 uris.add(LogProvider.uri("hamachi-report.txt"));
                 for (String n : names) {
-                    File src = new File(app.getFilesDir(), n);
-                    if (src.length() > 0 && copyTail(src, new File(dir, n))) uris.add(LogProvider.uri(n));
+                    add(app, dir, n, uris);
+                    if (n.equals(GpuState.LOG)) add(app, dir, GpuState.LOG_BEFORE, uris); // the session before
                 }
             } catch (Exception e) {
                 uris.clear();
@@ -71,6 +71,11 @@ final class LogShare {
                 }
             });
         }, "hamachi-logs").start();
+    }
+
+    private static void add(Context c, File dir, String name, ArrayList<Uri> uris) {
+        File src = new File(c.getFilesDir(), name);
+        if (src.length() > 0 && copyTail(src, new File(dir, name))) uris.add(LogProvider.uri(name));
     }
 
     /** The file's last MAX_BYTES into to. */
@@ -106,6 +111,8 @@ final class LogShare {
         s.append("CPU cores: ").append(Runtime.getRuntime().availableProcessors()).append('\n');
         s.append("Memory: ").append(mi.totalMem >> 20).append(" MB, ").append(mi.availMem >> 20).append(" MB free\n");
         s.append("Free storage: ").append(c.getFilesDir().getUsableSpace() >> 20).append(" MB\n");
+        String gpu = GpuState.read(c).words(c);
+        if (gpu != null) s.append(gpu).append('\n');
         String exits = ExitInfo.recent(c, 5);
         if (!exits.isEmpty()) s.append("How the Mac's process last ended (Android's record):\n").append(exits);
         return s.toString();

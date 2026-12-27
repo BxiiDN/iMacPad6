@@ -13,6 +13,7 @@ macOS Apple silicon di **Xiaomi Pad 6** (`pipa`, Snapdragon 870, Adreno 650). Ha
 | Bagian | Hamachi-emu | iMacPad6 |
 |---|---|---|
 | CPU Mac | Boleh berjalan di inti mana pun | Hanya di empat inti cepat (Cortex-A77, cpu4–7), maksimal 4 CPU. Bisa dimatikan untuk membandingkan. |
+| Kompilasi pipeline GPU | Di inti yang dipilih kernel | Ikut di inti cepat bila CPU Mac dikunci di sana, supaya tidak tergeser ke Cortex-A55 dan gambarnya terlewat (belum diukur di Pad 6) |
 | Instruksi SHA-3 dan JavaScript (`FJCVTZS`) | Dijalankan lewat fungsi C karena tidak ada di Cortex-A77 | Diterjemahkan langsung menjadi kode ARMv8.2 |
 | Layar Mac | 1920 × 1080 | 1280 × 800 secara bawaan (sekitar separuh piksel), 16:10 seperti panelnya. Pilihan lain: 1472 × 920, 1920 × 1200, 2880 × 1800. |
 | Panel | Mengikuti Android (sampai 144 Hz) | 60 Hz selama Mac tampil, sama dengan layar Mac |
@@ -39,6 +40,8 @@ Halaman bahasa dan Setup Assistant macOS lambat di tablet ini. Di Home, ketuk **
 Aplikasi menaruh dua berkas kecil di disk Mac: `.AppleSetupDone` supaya macOS melewati setup-nya, dan satu tugas yang membuat akun pada start berikutnya lalu menghapus dirinya sendiri. Sandi tersimpan sebagai teks biasa di disk Mac sampai akun selesai dibuat, jadi pakai sandi khusus untuk Mac ini.
 
 Sebelum menulis, isi lama setiap blok disimpan dulu, sehingga penulisan yang terputus dikembalikan. Disk yang tidak dikenali tidak disentuh. Penulisannya sudah diperiksa pada volume APFS asli dari Apple, tetapi belum dengan start macOS penuh di Pad 6.
+
+Menu **···** saat Mac berjalan menunjukkan apakah akselerasi GPU menyala, dengan driver apa, dan apakah ada gambar yang terlewat.
 
 Bila Mac berhenti sendiri, Home menampilkan alasan yang dicatat Android dan tombol **Share logs**.
 
