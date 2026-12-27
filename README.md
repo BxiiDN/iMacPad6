@@ -38,16 +38,13 @@ Ukuran layar tetap, jadi pilihan "layar adaptif" dan "Paskan layar" dihapus.
 
 Halaman bahasa dan Setup Assistant macOS lambat di tablet ini. Di Home, ketuk **Set up before starting** saat Mac mati, lalu isi nama, sandi, dan bahasa. Bisa untuk Mac baru dan untuk Mac yang berhenti di halaman bahasa.
 
-Isinya dua berkas kecil di disk Mac: `.AppleSetupDone` supaya macOS melewati setup-nya, dan satu tugas yang membuat akun pada start berikutnya lalu menghapus dirinya sendiri. Sandi tersimpan sebagai teks biasa di sana sampai akun selesai dibuat, jadi pakai sandi khusus untuk Mac ini.
+Caranya sama untuk semua versi macOS. Start berikutnya masuk sebentar ke mode *single-user* milik macOS sendiri, tanpa desktop, dan aplikasi mengetikkan sebuah skrip lewat port serial. Di sana macOS membuka disknya (yang sejak macOS 13 terenkripsi, sehingga aplikasi tidak bisa menulisnya), membuat akun dengan layanan akunnya sendiri, lalu mencoba sandinya. Baru sesudah itu halaman bahasa dan Setup Assistant dilewati, dan Mac mulai ulang seperti biasa.
 
-Aplikasi memilih sendiri cara menulisnya:
+- Biarkan aplikasi terbuka selama itu; yang tampak hanya tulisan **Setting up macOS (1 of 3)** sampai **(3 of 3)**.
+- Bila satu langkah gagal, semuanya dibatalkan dan setup bawaan macOS muncul seperti biasa. Akun dan folder yang sudah ada tidak disentuh.
+- Sandi tersimpan sebagai teks biasa di folder Mac sampai start itu membacanya, jadi pakai sandi khusus untuk Mac ini.
 
-- **Disk tidak terenkripsi:** aplikasi menulis langsung saat Mac mati. Isi lama setiap blok disimpan dulu, sehingga penulisan yang terputus dikembalikan.
-- **Disk terenkripsi (misalnya macOS 13):** hanya macOS yang bisa membukanya. Start berikutnya masuk sebentar ke mode *single-user* milik macOS sendiri, dan aplikasi mengetikkan penulisannya lewat port serial. Mac lalu mulai ulang seperti biasa. Biarkan aplikasi terbuka selama itu; yang tampak hanya tulisan **Setting up macOS (1 of 3)** sampai **(3 of 3)**.
-
-Bila gagal, setup bawaan macOS muncul seperti biasa.
-
-Yang sudah diuji, di komputer (bukan di tablet): mode single-user menerima dan menjalankan skrip setup di sistem pemulihan macOS 13.6, 14.6.1, 15.6.1, 26.6.2, dan 27.3. Belum terbukti: macOS 12, pembuatan akun di Mac terpasang yang disknya terenkripsi, dan Xiaomi Pad 6 yang asli.
+@@TESTED@@
 
 Menu **···** saat Mac berjalan menunjukkan apakah akselerasi GPU menyala, dengan driver apa, dan apakah ada gambar yang terlewat.
 
