@@ -14,8 +14,8 @@ jar=$ANDROID_HOME/platforms/android-36/android.jar
 ndkbin=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin
 lib=${HAYATE_LIB:-$repo/../hamachi-engine/build/android-app/libhayate.so}
 out=$repo/build/android-apk
-code=${HAYATE_VERSION_CODE:-4}
-name=${HAYATE_VERSION_NAME:-1.2.0-pad6}
+code=${HAYATE_VERSION_CODE:-5}
+name=${HAYATE_VERSION_NAME:-1.3.0-pad6}
 app_id=app.imacpad6.pipa
 
 rm -rf "$out"

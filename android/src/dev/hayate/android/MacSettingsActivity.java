@@ -177,13 +177,15 @@ public final class MacSettingsActivity extends Activity {
         // Startup
         col.addView(Ui.heading(this, getString(R.string.settings_section_startup)));
         LinearLayout other = Ui.card(this);
+        if (!running) Ui.addRow(other, Ui.iconRow(this, R.drawable.ic_info, getString(R.string.setup_title), null, Ui.TEXT, true,
+            v -> startActivity(new Intent(this, SetupActivity.class).putExtra("dir", mac.dir.getAbsolutePath()))));
         Switch verbose = Ui.toggleRow(other, getString(R.string.settings_verbose_boot), null, mac.verboseBoot);
         verbose.setOnCheckedChangeListener((b, on) -> {
             mac.verboseBoot = on;
             save();
         });
         Ui.addRow(other, Ui.iconRow(this, R.drawable.ic_share, getString(R.string.logs_share), null, Ui.TEXT, true,
-            v -> LogShare.share(this, "hayate-err.log", "hayate-serial.log", "install.log")));
+            v -> LogShare.share(this, "hayate-err.log", "hayate-serial.log", "install.log", MacSetup.LOG)));
         col.addView(other);
 
         // Storage

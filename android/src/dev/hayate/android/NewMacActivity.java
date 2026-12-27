@@ -581,6 +581,11 @@ public final class NewMacActivity extends Activity {
                 box.addView(logs, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
                 Ui.spacer(box, 10);
             }
+            if (j.ok && j.dir != null) { // from Home: this process has the disk open still
+                TextView hint = Ui.text(this, getString(R.string.setup_after_install), 13.5f, Ui.TEXT);
+                hint.setPadding(0, 0, 0, Ui.dp(this, 14));
+                box.addView(hint);
+            }
             TextView home = Ui.button(this, R.drawable.ic_home, getString(R.string.inst_home), Ui.PRIMARY_BG, v -> home());
             box.addView(home, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             doneBox.addView(box);

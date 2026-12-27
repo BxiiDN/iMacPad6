@@ -419,6 +419,12 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             stopped(getString(R.string.home_cannot_start, problem));
             return;
         }
+        try {
+            MacSetup.recover(mac.dir); // a write to its disk that was cut short
+        } catch (java.io.IOException e) {
+            stopped(getString(R.string.home_cannot_start, String.valueOf(e.getMessage())));
+            return;
+        }
         int ram = in.getIntExtra("ram", mac.ramMb);
         macCpus = mac.cpus;
         Machines.Suspended was = Machines.Suspended.read(mac);

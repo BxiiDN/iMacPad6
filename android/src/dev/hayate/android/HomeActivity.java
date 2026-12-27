@@ -26,6 +26,8 @@ public final class HomeActivity extends Activity {
     private File installing;
     /** Nothing would show: Android's own GPU driver is too old and no other is installed (found in the background). */
     private boolean needsDriver;
+    /** What each Mac's disk says of macOS's first setup (MacSetup's states), by folder; read in the background. */
+    private final java.util.Map<String, Integer> setups = new java.util.HashMap<>();
     /** The palette this screen was built with: a theme change (Settings, or Android's) rebuilds it. */
     private boolean builtDark;
 
@@ -105,6 +107,7 @@ public final class HomeActivity extends Activity {
         if (list == null) return; // another device, which only gets the notice
         needsDriver = needsDriver && GpuDrivers.listInstalled(this).isEmpty(); // back from the drivers, maybe with one
         refresh();
+        lookAtSetups();
         if (!needsDriver) new Thread(() -> {
             if (!GpuDrivers.needsDriver(getApplicationContext())) return;
             runOnUiThread(() -> {
@@ -113,6 +116,24 @@ public final class HomeActivity extends Activity {
                 refresh();
             });
         }, "imacpad6-gpu-detect").start();
+    }
+
+    /** Which Macs still wait for macOS's first setup. Only those that are off: a running one's disk is its own. */
+    private void lookAtSetups() {
+        File running = Machines.running(this), busy = Machines.installing(this);
+        List<Machines.Mac> macs = Machines.all(this);
+        macs.removeIf(m -> runs(m, running) || runs(m, busy) || m.suspended() || m.problem(this) != null);
+        android.content.Context app = getApplicationContext();
+        new Thread(() -> {
+            java.util.Map<String, Integer> found = new java.util.HashMap<>();
+            for (Machines.Mac m : macs) found.put(m.dir.getAbsolutePath(), MacSetup.state(app, m.dir));
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || found.equals(setups)) return;
+                setups.clear();
+                setups.putAll(found);
+                refresh();
+            });
+        }, "imacpad6-setups").start();
     }
 
     private void newMac() {
@@ -137,6 +158,10 @@ public final class HomeActivity extends Activity {
 
         if (installing == null && Machines.installStoppedFile(this).exists()) {
             list.addView(installStoppedNote());
+            Ui.spacer(list, 16);
+        }
+        if (installing == null && running == null && !Machines.vmAlive(this) && Machines.runningFile(this).exists()) {
+            list.addView(sessionStoppedNote());
             Ui.spacer(list, 16);
         }
         if (needsDriver) {
@@ -249,6 +274,31 @@ public final class HomeActivity extends Activity {
         return c;
     }
 
+    /** The last session's process ended without the Mac being shut down or stopped: Android's reason, and the logs to share. */
+    private View sessionStoppedNote() {
+        LinearLayout c = column();
+        c.setPadding(Ui.dp(this, 20), Ui.dp(this, 18), Ui.dp(this, 20), Ui.dp(this, 18));
+        c.setBackground(Ui.outline(Ui.SURFACE, (Ui.WARN & 0x00ffffff) | 0x66000000, 1.5f, Ui.R_CARD));
+        TextView t = Ui.text(this, getString(R.string.home_session_stopped), 17, Ui.WARN);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        c.addView(t);
+        String why = ExitInfo.lastSince(this, Machines.runningFile(this).lastModified());
+        TextView b = Ui.text(this, (why != null ? why + "\n" : "") + getString(R.string.home_session_stopped_body), 14, Ui.TEXT);
+        b.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 14));
+        c.addView(b);
+        LinearLayout row = new LinearLayout(this);
+        row.addView(Ui.pill(this, R.drawable.ic_share, getString(R.string.logs_share), true,
+            v -> LogShare.share(this, "hayate-err.log", "hayate-serial.log", MacSetup.LOG)), wrap());
+        LinearLayout.LayoutParams p = wrap();
+        p.leftMargin = Ui.dp(this, 10);
+        row.addView(Ui.pill(this, getString(R.string.home_install_stopped_dismiss), false, v -> {
+            Machines.runningFile(this).delete();
+            refresh();
+        }), p);
+        c.addView(row);
+        return c;
+    }
+
     /** Running or suspended, as a chip; null for neither. */
     private TextView state(Machines.Mac m, boolean isRunning) {
         if (isRunning) return Ui.statusTag(this, getString(R.string.home_running_badge), Ui.GOOD);
@@ -356,9 +406,22 @@ public final class HomeActivity extends Activity {
                 color = Ui.WARN;
             }
         }
-        if (say == null) return;
-        Ui.spacer(c, 10);
-        c.addView(Ui.text(this, say, 13, color));
+        if (say != null) {
+            Ui.spacer(c, 10);
+            c.addView(Ui.text(this, say, 13, color));
+        }
+        Integer setup = setups.get(m.dir.getAbsolutePath());
+        if (setup == null || isRunning || problem != null || m.suspended()) return;
+        if (setup == MacSetup.NEEDED || setup == MacSetup.WAITING) {
+            Ui.spacer(c, 12);
+            c.addView(Ui.text(this, getString(setup == MacSetup.NEEDED ? R.string.home_setup_needed : R.string.home_setup_waiting), 13,
+                setup == MacSetup.NEEDED ? Ui.TEXT : Ui.GOOD));
+        }
+        if (setup == MacSetup.NEEDED) {
+            Ui.spacer(c, 10);
+            c.addView(Ui.pill(this, R.drawable.ic_check, getString(R.string.home_setup_go), false,
+                v -> startActivity(new Intent(this, SetupActivity.class).putExtra("dir", m.dir.getAbsolutePath()))), wrap());
+        }
     }
 
     private View buttons(Machines.Mac m, boolean isRunning, File running, boolean large) {

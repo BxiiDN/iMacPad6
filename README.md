@@ -32,6 +32,16 @@ Ukuran layar tetap, jadi pilihan "layar adaptif" dan "Paskan layar" dihapus.
 2. Ketuk **New Mac**. Bila muncul peringatan driver, ketuk **Choose a GPU driver** dan unduh yang bertanda **Recommended**. Tanpa Turnip layar Mac tetap hitam, karena driver bawaan hanya Vulkan 1.1.
 3. Pilih versi macOS, lalu mulai. Hamachi-emu mencatat sekitar satu jam di ponsel kelas atas; di Pad 6 bisa lebih lama. Biarkan aplikasi terbuka dan tablet diisi daya.
 
+## Setup macOS dari aplikasi (eksperimental)
+
+Halaman bahasa dan Setup Assistant macOS lambat di tablet ini. Di Home, ketuk **Set up before starting** saat Mac mati, lalu isi nama, sandi, dan bahasa. Bisa untuk Mac baru dan untuk Mac yang berhenti di halaman bahasa.
+
+Aplikasi menaruh dua berkas kecil di disk Mac: `.AppleSetupDone` supaya macOS melewati setup-nya, dan satu tugas yang membuat akun pada start berikutnya lalu menghapus dirinya sendiri. Sandi tersimpan sebagai teks biasa di disk Mac sampai akun selesai dibuat, jadi pakai sandi khusus untuk Mac ini.
+
+Sebelum menulis, isi lama setiap blok disimpan dulu, sehingga penulisan yang terputus dikembalikan. Disk yang tidak dikenali tidak disentuh. Penulisannya sudah diperiksa pada volume APFS asli dari Apple, tetapi belum dengan start macOS penuh di Pad 6.
+
+Bila Mac berhenti sendiri, Home menampilkan alasan yang dicatat Android dan tombol **Share logs**.
+
 ## iPadOS (eksperimental)
 
 Buka **iPadOS** di bilah kiri (saat tablet tegak: ikon Settings, lalu **iPadOS (experimental)**).
@@ -40,7 +50,7 @@ iPadOS tidak bisa dipasang sendiri seperti macOS, karena berkas iPadOS dari Appl
 
 - Butuh macOS 26.6 ke atas, disk Mac 96 GB atau lebih, dan sekitar 60 GB penyimpanan kosong (perkiraan). Halaman itu memeriksanya dan membuatkan Mac yang cocok.
 - Perintahnya tinggal disalin di halaman itu, lalu di dalam Mac pilih **Type copied text** pada menu kanan bawah.
-- Belum pernah dicoba di Pad 6 asli. Kemungkinan sangat lambat, dan bisa saja tidak mau menyala, terutama di versi 6 GB.
+- Di satu Pad 6 asli, macOS sudah menyala sampai halaman bahasa, tetapi sangat lambat dan aplikasinya kemudian tertutup sendiri. Penyebabnya belum diketahui. Versi 6 GB belum pernah dicoba.
 
 ## Agar lebih ringan
 
@@ -77,4 +87,4 @@ GPL-3.0-or-later ([LICENSE](LICENSE)); komponen pihak ketiga di [THIRD_PARTY_NOT
 
 ---
 
-**English:** a modified version of Hamachi-emu (changed since 26 December 2026) for the Xiaomi Pad 6 only. Not yet tested on a real Pad 6. Build with `./build-all.sh`; GPL-3.0-or-later; not affiliated with Apple.
+**English:** a modified version of Hamachi-emu (changed since 26 December 2026) for the Xiaomi Pad 6 only. On a real Pad 6, macOS has started as far as its language page, slowly; the app then closed by itself, for a reason not yet known. Build with `./build-all.sh`; GPL-3.0-or-later; not affiliated with Apple.
