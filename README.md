@@ -44,7 +44,7 @@ Caranya sama untuk semua versi macOS. Start berikutnya masuk sebentar ke mode *s
 - Bila satu langkah gagal, semuanya dibatalkan dan setup bawaan macOS muncul seperti biasa. Akun dan folder yang sudah ada tidak disentuh.
 - Sandi tersimpan sebagai teks biasa di folder Mac sampai start itu membacanya, jadi pakai sandi khusus untuk Mac ini.
 
-Yang sudah diuji, di komputer dan bukan di tablet: di macOS 13.6 yang terpasang penuh dengan disk terenkripsi, akun dibuat dan sandinya diterima. Di macOS 12.6, 14.6.1, 15.6.1, 26.6.2, dan 27.3 baru mode single-user yang terbukti menerima dan menjalankan skrip, di sistem pemulihannya. Belum terbukti: masuk ke desktop dengan akun itu, dan Xiaomi Pad 6 yang asli.
+Yang sudah diuji, di komputer dan bukan di tablet: di macOS 13.6 yang terpasang penuh dengan disk terenkripsi, akun dibuat, sandinya diterima, dan start berikutnya masuk sendiri ke sesi akun itu. Di macOS 12.6, 14.6.1, 15.6.1, 26.6.2, dan 27.3 baru mode single-user yang terbukti menerima dan menjalankan skrip, di sistem pemulihannya. Belum terbukti: pembuatan akun di versi selain 13.6, dan Xiaomi Pad 6 yang asli.
 
 Menu **···** saat Mac berjalan menunjukkan apakah akselerasi GPU menyala, dengan driver apa, dan apakah ada gambar yang terlewat.
 
