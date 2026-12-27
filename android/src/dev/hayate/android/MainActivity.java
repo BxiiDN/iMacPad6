@@ -503,6 +503,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             case Native.SUSPENDED:
                 ended = true;
                 Machines.runningFile(this).delete();
+                ExitInfo.mark(this, "the Mac was suspended");
                 goHome(true);
                 return;
             case Native.RUNNING:
@@ -643,10 +644,14 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         android.widget.Toast.makeText(this, R.string.suspend_failed, android.widget.Toast.LENGTH_LONG).show();
     }
 
+    /** Why the Mac is off, once it is. */
+    private String stoppedFor;
+
     /** The Mac is off: say why, and offer the home screen, which ends this process (one Mac each). */
     private void stopped(String why) {
         if (ended) return;
         ended = true;
+        stoppedFor = why;
         Machines.runningFile(this).delete();
         bootPanel.setVisibility(View.VISIBLE);
         bootTitle.setText(why);
@@ -681,6 +686,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         Intent again = new Intent(getIntent()).setClass(this, MainActivity.class)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
         startActivity(again);
+        ExitInfo.mark(this, "macOS restarted");
         Runtime.getRuntime().exit(0);
     }
 
@@ -688,6 +694,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private void goHome(boolean end) {
         startActivity(new Intent(this, HomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         if (end) {
+            if (stoppedFor != null) ExitInfo.mark(this, "back to Home; the Mac was off already (" + stoppedFor + ")");
             finishAndRemoveTask();
             stopService(new Intent(this, MacService.class)); /* else Android starts it again, in a process with no Mac */
             android.os.Process.killProcess(android.os.Process.myPid());
@@ -793,6 +800,8 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                     getString(R.string.dialog_force_stop_message),
                     getString(R.string.menu_force_stop), Ui.BAD, () -> {
                         Machines.runningFile(MainActivity.this).delete();
+                        ExitInfo.mark(MainActivity.this, "Force Stop was chosen");
+                        ended = true;
                         goHome(true);
                     },
                     getString(R.string.dialog_cancel));

@@ -8,3 +8,8 @@ debug = "line-tables-only"
 # Across crates: hayate-pvg's replay calls metal2vulkan-runtime's encoders a few times a record,
 # small functions that only cross-crate (thin) LTO inlines.
 lto = "thin"
+
+# metal2vulkan with engine/metal2vulkan.patch: build-all.sh puts it there (the commit: engine/METAL2VULKAN_COMMIT).
+[patch."https://github.com/ushiushim0/metal2vulkan"]
+metal2vulkan = { path = "../metal2vulkan/crates/metal2vulkan" }
+metal2vulkan-runtime = { path = "../metal2vulkan/crates/metal2vulkan-runtime" }

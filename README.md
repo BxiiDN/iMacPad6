@@ -6,7 +6,7 @@ macOS Apple silicon di **Xiaomi Pad 6** (`pipa`, Snapdragon 870, Adreno 650). Ha
 
 > **Ini versi modifikasi** dari [Hamachi-emu](https://github.com/ushiushim0/Hamachi-emu) karya ushiushim0, diubah sejak 26 Desember 2026. Hampir seluruh kerja intinya milik proyek asli.
 
-> **Status: belum diuji di Pad 6 sungguhan.** Hamachi-emu 0.1.5.3 beta tercatat "sangat lambat" di tablet ini. Perubahan di bawah menyasar penyebabnya, tetapi belum ada angka kecepatan yang terukur.
+> **Status: eksperimental.** Di satu Pad 6 asli (8 GB), macOS 13 menyala sampai desktop dan digambar GPU lewat Turnip, dengan 5 sampai 30 frame per detik menurut lognya. Prosesnya beberapa kali berakhir dengan sinyal 9 selagi Mac menyala; penyebabnya belum dipastikan. Versi 6 GB belum pernah dicoba.
 
 ## Yang diubah untuk Pad 6
 
@@ -14,6 +14,7 @@ macOS Apple silicon di **Xiaomi Pad 6** (`pipa`, Snapdragon 870, Adreno 650). Ha
 |---|---|---|
 | CPU Mac | Boleh berjalan di inti mana pun | Hanya di empat inti cepat (Cortex-A77, cpu4–7), maksimal 4 CPU. Bisa dimatikan untuk membandingkan. |
 | Kompilasi pipeline GPU | Di inti yang dipilih kernel | Ikut di inti cepat bila CPU Mac dikunci di sana, supaya tidak tergeser ke Cortex-A55 dan gambarnya terlewat (belum diukur di Pad 6) |
+| Shader macOS 13 dan sebelumnya | Shader dengan `memset`/`memcpy` gaya lama ditolak, misalnya milik SceneKit | Diterjemahkan ([engine/metal2vulkan.patch](engine/metal2vulkan.patch)) |
 | Instruksi SHA-3 dan JavaScript (`FJCVTZS`) | Dijalankan lewat fungsi C karena tidak ada di Cortex-A77 | Diterjemahkan langsung menjadi kode ARMv8.2 |
 | Layar Mac | 1920 × 1080 | 1280 × 800 secara bawaan (sekitar separuh piksel), 16:10 seperti panelnya. Pilihan lain: 1472 × 920, 1920 × 1200, 2880 × 1800. |
 | Panel | Mengikuti Android (sampai 144 Hz) | 60 Hz selama Mac tampil, sama dengan layar Mac |
@@ -67,7 +68,6 @@ iPadOS tidak bisa dipasang sendiri seperti macOS, karena berkas iPadOS dari Appl
 
 - Butuh macOS 26.6 ke atas, disk Mac 96 GB atau lebih, dan sekitar 60 GB penyimpanan kosong (perkiraan). Halaman itu memeriksanya dan membuatkan Mac yang cocok.
 - Perintahnya tinggal disalin di halaman itu, lalu di dalam Mac pilih **Type copied text** pada menu kanan bawah.
-- Di satu Pad 6 asli, macOS sudah menyala sampai halaman bahasa, tetapi sangat lambat dan aplikasinya kemudian tertutup sendiri. Penyebabnya belum diketahui. Versi 6 GB belum pernah dicoba.
 
 ## Agar lebih ringan
 
@@ -86,7 +86,7 @@ Buka **About > Check this tablet** (di bilah kiri; saat tablet tegak, lewat ikon
 
 ## Membangun
 
-Linux, tanpa Gradle: `./build-all.sh`. Rinciannya di [docs/BUILDING.md](docs/BUILDING.md). Perubahan engine ada di [engine/pad6.patch](engine/pad6.patch).
+Linux, tanpa Gradle: `./build-all.sh`. Rinciannya di [docs/BUILDING.md](docs/BUILDING.md). Perubahan engine ada di [engine/pad6.patch](engine/pad6.patch), perubahan penerjemah shader di [engine/metal2vulkan.patch](engine/metal2vulkan.patch).
 
 ## Lisensi dan kredit
 
@@ -105,4 +105,4 @@ GPL-3.0-or-later ([LICENSE](LICENSE)); komponen pihak ketiga di [THIRD_PARTY_NOT
 
 ---
 
-**English:** a modified version of Hamachi-emu (changed since 26 December 2026) for the Xiaomi Pad 6 only. On a real Pad 6, macOS has started as far as its language page, slowly; the app then closed by itself, for a reason not yet known. Build with `./build-all.sh`; GPL-3.0-or-later; not affiliated with Apple.
+**English:** a modified version of Hamachi-emu (changed since 26 December 2026) for the Xiaomi Pad 6 only. On one real Pad 6 (8 GB), macOS 13 has reached its desktop, drawn by the GPU at 5 to 30 frames a second by its log; the process has ended with signal 9 several times, for a reason not yet confirmed. Build with `./build-all.sh`; GPL-3.0-or-later; not affiliated with Apple.

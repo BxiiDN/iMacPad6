@@ -404,7 +404,10 @@ final class Machines {
         List<android.app.ActivityManager.RunningAppProcessInfo> ps = am.getRunningAppProcesses();
         if (ps != null)
             for (android.app.ActivityManager.RunningAppProcessInfo p : ps)
-                if (p.processName.endsWith(":vm")) android.os.Process.killProcess(p.pid);
+                if (p.processName.endsWith(":vm")) {
+                    ExitInfo.mark(c, "no Mac ran in it");
+                    android.os.Process.killProcess(p.pid);
+                }
     }
 
     static File runningFile(Context c) {

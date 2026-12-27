@@ -1,0 +1,291 @@
+diff --git a/crates/metal2vulkan-air/src/bitcode/function.rs b/crates/metal2vulkan-air/src/bitcode/function.rs
+index 77d54ce1..16ef777d 100644
+--- a/crates/metal2vulkan-air/src/bitcode/function.rs
++++ b/crates/metal2vulkan-air/src/bitcode/function.rs
+@@ -65,12 +65,12 @@ use super::ModuleValue;
+ use crate::budget::Meter;
+ use crate::error::{BitcodeError, DiagName, InputError, InputErrorKind, IntrinsicError, Location};
+ use crate::error::{Error, Feature, Limit};
+-use crate::intrinsics::{self, Bound, DeclClass};
++use crate::intrinsics::{self, Bound, DeclClass, LlvmIntrinsic};
+ use crate::ir::{
+     AddrSpace, Align, Arena, Atomic, AtomicRmwOp, Block, BlockId, Body, Call, CallAttrs, Callee,
+     CastOp, Const, ConstId, ConstTable, FastMath, FloatPredicate, FuncId, Function, Inst, InstId,
+-    InstKind, IntFlags, IntPredicate, LoopHints, Md, MdId, Ordering, RangeMd, Sym, Symbols,
+-    SyncScope, TailKind, Type, TypeId, TypeTable, Unroll, Value,
++    InstKind, IntFlags, IntPredicate, LoopHints, Md, MdId, Ordering, ParamAttrs, RangeMd, Sym,
++    Symbols, SyncScope, TailKind, Type, TypeId, TypeTable, Unroll, Value,
+ };
+ 
+ const B: u32 = FUNCTION_BLOCK;
+@@ -1314,6 +1314,22 @@ impl FnDecoder {
+         self.push(s, cx, code, ty, kind, m)
+     }
+ 
++    /// The alignment operand of a memory intrinsic's call as LLVM before 7 wrote it, taken out of
++    /// `args`: 0 and 1 both state none. `None`: no constant, or no power of two.
++    fn take_alignment(&self, cx: &FnCx<'_>, args: &mut Vec<Value>) -> Option<Align> {
++        if args.len() != 5 {
++            return None;
++        }
++        let Value::Const(c) = args.remove(3) else {
++            return None;
++        };
++        match cx.consts.get(c).map(|c| &c.value)? {
++            Const::Null => Align::from_bytes(1),
++            Const::Int(v) => Align::from_bytes((*v).max(1)),
++            _ => None,
++        }
++    }
++
+     /// `CALL: [paramattrs, cc, fmf?, fnty, callee, args...]`.
+     fn call(
+         &mut self,
+@@ -1417,7 +1433,7 @@ impl FnDecoder {
+             return self.drop_call(s, cx, m);
+         }
+         let mut enums = SiteEnums::default();
+-        let attrs = match list {
++        let mut attrs = match list {
+             None => None,
+             Some(list) => {
+                 let bc_params = cx.bc_types.params(fn_bc).unwrap_or(&[]);
+@@ -1440,6 +1456,26 @@ impl FnDecoder {
+                 }))
+             }
+         };
++        let target = match target {
++            Target::Intrinsic(f, DeclClass::AlignedMemory(op)) => {
++                let align = self.take_alignment(cx, &mut args).ok_or_else(bad)?;
++                // An attribute list may grow by the pointers' entries, a missing one is made.
++                m.charge(
++                    std::mem::size_of::<CallAttrs>()
++                        .saturating_add(std::mem::size_of::<ParamAttrs>().saturating_mul(2)),
++                )?;
++                let pointers = match op {
++                    LlvmIntrinsic::Memset { .. } => 1,
++                    _ => 2,
++                };
++                align_pointers(attrs.get_or_insert_with(Default::default), pointers, align);
++                if enums.params.len() > 3 {
++                    enums.params.remove(3);
++                }
++                Target::Intrinsic(f, DeclClass::Llvm(op))
++            }
++            other => other,
++        };
+         let callee = match target {
+             Target::Callee(c) => c,
+             Target::Intrinsic(f, class) => match intrinsics::bind(class, &args, cx.consts) {
+@@ -1794,3 +1830,19 @@ fn flag(s: &Stream<'_>, code: u32, v: u64) -> Result<bool, Error> {
+         _ => Err(s.malformed(B, code)),
+     }
+ }
++
++/// States `align` for the first `pointers` arguments of a memory intrinsic's call whose fourth
++/// operand it was, as LLVM's own upgrade does; the operands after it move down one.
++fn align_pointers(attrs: &mut CallAttrs, pointers: usize, align: Align) {
++    let mut params = std::mem::take(&mut attrs.params).into_vec();
++    if params.len() > 3 {
++        params.remove(3);
++    }
++    if params.len() < pointers {
++        params.resize_with(pointers, Default::default);
++    }
++    for p in params.iter_mut().take(pointers) {
++        p.align = p.align.max(Some(align));
++    }
++    attrs.params = params.into_boxed_slice();
++}
+diff --git a/crates/metal2vulkan-air/src/bitcode/module.rs b/crates/metal2vulkan-air/src/bitcode/module.rs
+index 5094dec3..91905f48 100644
+--- a/crates/metal2vulkan-air/src/bitcode/module.rs
++++ b/crates/metal2vulkan-air/src/bitcode/module.rs
+@@ -894,9 +894,44 @@ impl<'a> ModuleDecoder<'a> {
+         })
+     }
+ 
++    /// The declarations of memory intrinsics that took the alignment as their fourth operand
++    /// ([`DeclClass::AlignedMemory`]) lose that parameter, as their decoded calls have lost the
++    /// operand. Last, because a call names its declaration by the type the module gave it.
++    fn upgrade_aligned_memory(&mut self, m: &mut Meter) -> Result<(), Error> {
++        for &(f, class) in &self.intrinsics {
++            m.tick(1)?;
++            if !matches!(class, DeclClass::AlignedMemory(_)) {
++                continue;
++            }
++            let Some(decl) = self.parts.funcs.get_mut(f) else {
++                continue;
++            };
++            let Some(Type::Function { ret, params, .. }) = self.parts.types.get(decl.ty) else {
++                continue;
++            };
++            let without = |i: usize| i != 3;
++            let ty = Type::Function {
++                ret: *ret,
++                params: (params.iter().enumerate())
++                    .filter_map(|(i, p)| without(i).then_some(*p))
++                    .collect(),
++                vararg: false,
++            };
++            decl.ty = self.parts.types.intern(ty, m)?;
++            decl.params = std::mem::take(&mut decl.params)
++                .into_vec()
++                .into_iter()
++                .enumerate()
++                .filter_map(|(i, p)| without(i).then_some(p))
++                .collect();
++        }
++        Ok(())
++    }
++
+     fn finish(mut self, m: &mut Meter) -> Result<ModuleTables, Error> {
+         self.check_bodies(m)?;
+         self.check_guids(m)?;
++        self.upgrade_aligned_memory(m)?;
+         let bad = || -> Error {
+             InputError::new(
+                 InputErrorKind::Bitcode(BitcodeError::BadValueRef),
+diff --git a/crates/metal2vulkan-air/src/intrinsics/llvm.rs b/crates/metal2vulkan-air/src/intrinsics/llvm.rs
+index d784c6c5..d63d38b0 100644
+--- a/crates/metal2vulkan-air/src/intrinsics/llvm.rs
++++ b/crates/metal2vulkan-air/src/intrinsics/llvm.rs
+@@ -403,6 +403,10 @@ impl LlvmIntOp {
+ /// A classified `llvm.*` declaration.
+ #[derive(Clone, Copy, Debug)]
+ pub(super) enum Parsed {
++    /// A memory intrinsic declared as LLVM before 7 did (Metal compilers up to about macOS 13's
++    /// frameworks): `(dst, value or src, len, i32 align, i1 volatile)`, one alignment for every
++    /// pointer, where later ones state it as each pointer's `align` attribute.
++    Aligned(LlvmIntrinsic),
+     Kept(LlvmIntrinsic),
+     Dropped(Dropped),
+ }
+@@ -596,6 +600,20 @@ pub(super) fn parse(
+             return Ok(Parsed::Dropped(d));
+         }
+     };
++    if matches!(
++        op,
++        LlvmIntrinsic::Memset { .. } | LlvmIntrinsic::Memcpy { .. } | LlvmIntrinsic::Memmove { .. }
++    ) && params.len() == 5
++    {
++        let is = |i: usize, e: Elem| check(NumTy::of(types, param(i)?) == Some(NumTy::scalar(e)));
++        if matches!(op, LlvmIntrinsic::Memset { .. }) {
++            is(1, Elem::I8)?;
++        }
++        is(3, Elem::I32)?;
++        is(4, Elem::I1)?;
++        check(matches!(types.get(*ret), Some(Type::Void)))?;
++        return Ok(Parsed::Aligned(op));
++    }
+     Ok(Parsed::Kept(op))
+ }
+ 
+diff --git a/crates/metal2vulkan-air/src/intrinsics/mod.rs b/crates/metal2vulkan-air/src/intrinsics/mod.rs
+index 1f0a5056..9083549f 100644
+--- a/crates/metal2vulkan-air/src/intrinsics/mod.rs
++++ b/crates/metal2vulkan-air/src/intrinsics/mod.rs
+@@ -377,6 +377,9 @@ pub enum DeclClass {
+     Air(AirIntrinsic),
+     /// A kept `llvm.*` declaration, as its template.
+     Llvm(LlvmIntrinsic),
++    /// A memory intrinsic with the alignment as its fourth operand (LLVM before 7), as the
++    /// template of today's: decode takes that operand out of a call before [`bind`].
++    AlignedMemory(LlvmIntrinsic),
+     /// A marker decode drops (its calls produce no instruction).
+     Drop(Dropped),
+     /// Outside the closed set: calls stay `Callee::UnknownIntrinsic`.
+@@ -422,6 +425,7 @@ pub fn classify(name: &[u8], sym: Sym, fn_ty: TypeId, types: &TypeTable) -> Opti
+     let class = if let Some(rest) = name.strip_prefix("llvm.") {
+         match llvm::parse(rest, sym, types, fn_ty) {
+             Ok(llvm::Parsed::Dropped(d)) => DeclClass::Drop(d),
++            Ok(llvm::Parsed::Aligned(op)) => DeclClass::AlignedMemory(op),
+             Ok(llvm::Parsed::Kept(op)) => match op.signature() {
+                 Some(sig) if !sig.matches(types, fn_ty) => DeclClass::Mismatch,
+                 _ => DeclClass::Llvm(op),
+@@ -467,7 +471,7 @@ pub fn bind(
+             Some(sig) => Ok(Bound::Llvm(op.bind(&Immediates::new(sig, args, consts))?)),
+             None => Ok(Bound::Llvm(op)),
+         },
+-        DeclClass::Mismatch => Err(IntrinsicError::SignatureMismatch),
++        DeclClass::Mismatch | DeclClass::AlignedMemory(_) => Err(IntrinsicError::SignatureMismatch),
+         DeclClass::Drop(_) | DeclClass::Unknown => Ok(Bound::Unknown),
+     }
+ }
+diff --git a/crates/metal2vulkan/src/tests/engine_copy.rs b/crates/metal2vulkan/src/tests/engine_copy.rs
+index dbdb3ca2..ef2500a0 100644
+--- a/crates/metal2vulkan/src/tests/engine_copy.rs
++++ b/crates/metal2vulkan/src/tests/engine_copy.rs
+@@ -1286,3 +1286,71 @@ declare void @llvm.memcpy.p1.p1.i64(ptr addrspace(1), ptr addrspace(1), i64, i1)
+         assert_eq!(views_of(&module, 1), 1, "{what}: views of src");
+     }
+ }
++
++/// Memory intrinsics as LLVM before 7 declared them, with the alignment as the fourth operand
++/// (the frameworks' Metal libraries of macOS 13 and earlier: SceneKit, OpenSubdiv). Today's
++/// `llvm-as` upgrades such a call as it reads it, so the text spells the names `xlvm.*` and the
++/// bitcode's string table gets the real ones: the declarations keep five parameters.
++#[test]
++fn memory_intrinsics_with_an_alignment_operand_are_todays() {
++    let kernel = |old: bool| {
++        let (p, a, op) = if old {
++            ("xlvm", "", ", i32 4")
++        } else {
++            ("llvm", "align 4 ", "")
++        };
++        let decl = if old { ", i32" } else { "" };
++        format!(
++            "declare void @{p}.memset.p0.i64(ptr, i8, i64{decl}, i1)\n\
++             declare void @{p}.memcpy.p0.p1.i64(ptr, ptr addrspace(1), i64{decl}, i1)\n\
++             declare void @{p}.memcpy.p1.p0.i64(ptr addrspace(1), ptr, i64{decl}, i1)\n\
++             declare void @{p}.memmove.p1.p1.i64(ptr addrspace(1), ptr addrspace(1), i64{decl}, i1)\n\
++             define void @k(ptr addrspace(1) noundef \"air-buffer-no-alias\" %b) {{\n\
++             \x20 %t = alloca [8 x i32], align 4\n\
++             \x20 call void @{p}.memset.p0.i64(ptr {a}%t, i8 90, i64 32{op}, i1 false)\n\
++             \x20 %t1 = getelementptr inbounds [8 x i32], ptr %t, i64 0, i64 1\n\
++             \x20 call void @{p}.memcpy.p0.p1.i64(ptr {a}%t1, ptr addrspace(1) {a}%b, i64 12{op}, i1 false)\n\
++             \x20 %o = getelementptr inbounds i32, ptr addrspace(1) %b, i64 4\n\
++             \x20 call void @{p}.memcpy.p1.p0.i64(ptr addrspace(1) {a}%o, ptr {a}%t, i64 32{op}, i1 false)\n\
++             \x20 %n = getelementptr inbounds i32, ptr addrspace(1) %b, i64 1\n\
++             \x20 call void @{p}.memmove.p1.p1.i64(ptr addrspace(1) {a}%n, ptr addrspace(1) {a}%b, i64 12{op}, i1 false)\n\
++             \x20 ret void\n}}\n\
++             !air.kernel = !{{!0}}\n!air.version = !{{!4}}\n\
++             !0 = !{{ptr @k, !1, !2}}\n!1 = !{{}}\n!2 = !{{!3}}\n\
++             !3 = !{{i32 0, !\"air.buffer\", !\"air.location_index\", i32 0, i32 1, !\"air.read_write\", !\"air.address_space\", i32 1, !\"air.arg_type_size\", i32 4, !\"air.arg_type_align_size\", i32 4, !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"b\"}}\n\
++             !4 = !{{i32 2, i32 5, i32 0}}\n"
++        )
++    };
++    let (Some(new), Some(mut old)) = (
++        assemble("memory-today", &kernel(false)),
++        assemble("memory-aligned", &kernel(true)),
++    ) else {
++        return;
++    };
++    let mut renamed = 0;
++    for i in 0..old.len() - 8 {
++        if &old[i..i + 8] == b"xlvm.mem" {
++            old[i] = b'l';
++            renamed += 1;
++        }
++    }
++    assert!(renamed >= 4, "{renamed} names in the string table");
++    for (what, prof) in profiles() {
++        l3(&old, "k", &prof, &what);
++        let init: Vec<u32> = (1..=12).collect();
++        let run = |bc: &[u8]| {
++            let (plan, m) = typed_module(bc, "k", &prof).expect("module");
++            let res = resources(&plan, &[to_bytes(&init)], 1, &[]);
++            let out = run_both(&m, &res).expect("run");
++            (intrinsics(&plan), words(&out[0]))
++        };
++        let (kinds, out) = run(&old);
++        let z = 0x5a5a_5a5a;
++        assert_eq!(out, [1, 1, 2, 3, z, 1, 2, 3, z, z, z, z], "{what}");
++        assert_eq!(
++            (kinds, out),
++            run(&new),
++            "{what}: the same access, word for word"
++        );
++    }
++}

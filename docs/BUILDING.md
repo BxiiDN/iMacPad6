@@ -4,7 +4,7 @@
 
 | Part | Built from | Output |
 | --- | --- | --- |
-| GPU replayer (`hayate-pvg`, Metal → Vulkan) | `crates/` plus [metal2vulkan's `hamachi` branch](https://github.com/ushiushim0/metal2vulkan/tree/hamachi), at the commit in `Cargo.lock` | `libpvg_vk.a` |
+| GPU replayer (`hayate-pvg`, Metal → Vulkan) | `crates/` plus [metal2vulkan's `hamachi` branch](https://github.com/ushiushim0/metal2vulkan/tree/hamachi), at the commit in `engine/METAL2VULKAN_COMMIT`, with `engine/metal2vulkan.patch` (in `../metal2vulkan`) | `libpvg_vk.a` |
 | Engine (JIT, devices, installer) | [hamachi-engine](https://github.com/ushiushim0/hamachi-engine/tree/hamachi) at the commit in `engine/COMMIT`, with `engine/pad6.patch` | `libhayate.so` + Vulkan driver hooks |
 | App (Java, resources) | `android/`, by `android/build-apk.sh` | `iMacPad6.apk` |
 
