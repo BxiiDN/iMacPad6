@@ -420,7 +420,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             return;
         }
         try {
-            MacSetup.recover(mac.dir); // a write to its disk that was cut short
+            DiskGrow.recover(mac.dir); // a write to its disk that was cut short
         } catch (java.io.IOException e) {
             stopped(getString(R.string.home_cannot_start, String.valueOf(e.getMessage())));
             return;
@@ -456,6 +456,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         Native.setEnv("HAYATE_CPUS=" + macCpus);
         Native.setEnv("HV_CURSOR_SCALE=" + mac.cursorScale);
         Native.setEnv("HV_AFFINITY=" + Pad6.affinity(mac.bigCores));
+        Native.setEnv("HV_PVG_VBLANK=" + (mac.refreshEvents ? 1 : 0));
         Native.setEnv(Machines.ramFileEnv(this, mac.storageMemory, ram));
         // Apply selected custom Vulkan driver (e.g. Mesa Turnip via libadrenotools), if configured.
         String drvEnv = GpuDrivers.envForDriver(this, mac.gpuDriverId);
@@ -978,6 +979,10 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             mac.screen = now.screen;
             mac.gpuDriverId = now.gpuDriverId;
             mac.bigCores = now.bigCores;
+            if (now.refreshEvents != mac.refreshEvents) {
+                mac.refreshEvents = now.refreshEvents;
+                if (Native.running()) Native.knob("HV_PVG_VBLANK", mac.refreshEvents ? 1 : 0);
+            }
             if (Native.running()) {
                 placeCpus(mac.bigCores);
                 display.postDelayed(() -> { // Android may move the app back to the foreground's cores only after this

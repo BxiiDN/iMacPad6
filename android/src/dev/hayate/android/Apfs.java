@@ -43,7 +43,7 @@ final class Apfs implements Closeable {
     private static final int ROOT_DIR = 2;
     /** Volume roles: the user's data. */
     private static final int ROLE_DATA = 0x40;
-    private static final byte[] APFS_PARTITION = {(byte) 0xef, 0x57, 0x34, 0x7c, 0, 0, (byte) 0xaa, 0x11, (byte) 0xaa, 0x11, 0, 0x30, 0x65, 0x43, (byte) 0xec, (byte) 0xac};
+    static final byte[] APFS_PARTITION = {(byte) 0xef, 0x57, 0x34, 0x7c, 0, 0, (byte) 0xaa, 0x11, (byte) 0xaa, 0x11, 0, 0x30, 0x65, 0x43, (byte) 0xec, (byte) 0xac};
 
     private final RandomAccessFile f;
     /** The container's place in the disk, and its size in blocks. */
@@ -815,21 +815,9 @@ final class Apfs implements Closeable {
             byte[] sm = space();
             p64(change(smAt), 0, sum(sm, sm.length));
         }
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        DataOutputStream out = new DataOutputStream(bytes);
-        out.writeLong(disk.length());
-        out.writeInt(old.size());
-        for (Map.Entry<Long, byte[]> e : old.entrySet()) {
-            out.writeLong(start + e.getKey() * BS);
-            out.write(e.getValue());
-        }
-        java.util.zip.CRC32 crc = new java.util.zip.CRC32();
-        crc.update(bytes.toByteArray());
-        out.writeLong(crc.getValue());
-        try (FileOutputStream j = new FileOutputStream(journal)) {
-            j.write(bytes.toByteArray());
-            j.getFD().sync();
-        }
+        Map<Long, byte[]> before = new TreeMap<>();
+        for (Map.Entry<Long, byte[]> e : old.entrySet()) before.put(start + e.getKey() * BS, e.getValue());
+        keep(journal, disk.length(), before);
         try (RandomAccessFile w = new RandomAccessFile(disk, "rw")) {
             for (Map.Entry<Long, byte[]> e : now.entrySet()) {
                 w.seek(start + e.getKey() * BS);
@@ -847,6 +835,25 @@ final class Apfs implements Closeable {
             throw e;
         }
         journal.delete();
+    }
+
+    /** Writes the journal: the 4 KB blocks as they were, by their place in the disk's file, for {@link #recover}. */
+    static void keep(File journal, long diskBytes, Map<Long, byte[]> old) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(bytes);
+        out.writeLong(diskBytes);
+        out.writeInt(old.size());
+        for (Map.Entry<Long, byte[]> e : old.entrySet()) {
+            out.writeLong(e.getKey());
+            out.write(e.getValue());
+        }
+        java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+        crc.update(bytes.toByteArray());
+        out.writeLong(crc.getValue());
+        try (FileOutputStream j = new FileOutputStream(journal)) {
+            j.write(bytes.toByteArray());
+            j.getFD().sync();
+        }
     }
 
     /** Takes back a write that did not finish. False: there was none (a journal cut short means the disk was not touched yet). */

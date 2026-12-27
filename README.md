@@ -45,6 +45,20 @@ Menu **···** saat Mac berjalan menunjukkan apakah akselerasi GPU menyala, den
 
 Bila Mac berhenti sendiri, Home menampilkan alasan yang dicatat Android dan tombol **Share logs**.
 
+## Memperbesar disk Mac (eksperimental)
+
+Di pengaturan Mac, bagian Storage, saat Mac mati. Disk tidak bisa diperkecil lagi.
+
+Partisi pemulihan macOS berada di ujung disk, jadi disalin dulu ke ujung yang baru, dibaca ulang, dan dibandingkan. Baru setelah itu tabel partisi diubah, dengan isi lamanya tersimpan. Bila aplikasi tertutup di tengah jalan, disk kembali seperti semula. Susunan disk yang tidak dikenali ditolak tanpa diubah.
+
+Pada start berikutnya macOS memakai ruang baru itu lewat satu tugas yang menghapus dirinya sendiri. Bila ruangnya tidak bertambah, jalankan di Terminal: `sudo diskutil apfs resizeContainer disk0s2 0`.
+
+Sudah diuji pada salinan disk buatan, termasuk proses yang dimatikan di setiap langkah, tetapi belum pada Mac sungguhan di Pad 6.
+
+## Sinyal refresh layar (eksperimental)
+
+Di pengaturan Mac, bagian Display. Mesin memberi tahu macOS 60 kali per detik bahwa layarnya diperbarui. Tanpa sinyal ini, wallpaper bergerak bisa diam bila tidak ada hal lain yang digambar. Bawaannya mati karena belum diuji di Pad 6.
+
 ## iPadOS (eksperimental)
 
 Buka **iPadOS** di bilah kiri (saat tablet tegak: ikon Settings, lalu **iPadOS (experimental)**).
@@ -61,7 +75,7 @@ iPadOS tidak bisa dipasang sendiri seperti macOS, karena berkas iPadOS dari Appl
 - Matikan Siri dan Apple Intelligence.
 - Nyalakan **Reduce transparency** (System Settings > Accessibility > Display).
 - Matikan indeks Spotlight: `sudo mdutil -a -i off` (`on` untuk mengembalikan).
-- Di Terminal Mac: `curl -s http://10.0.2.4/.henge/lighten | sh` mengurangi animasi dan kerja latar.
+- Nyalakan **Reduce motion** (System Settings > Accessibility > Motion).
 - Jangan sampai panas. Pengisian cepat saat dipakai dapat menurunkan kecepatan CPU.
 - Aplikasi dan halaman yang baru pertama dibuka selalu lebih lambat, karena kodenya sedang diterjemahkan.
 - Matikan Mac dengan Shut Down sebelum memperbarui aplikasi. Mac yang di-suspend hanya bisa dilanjutkan oleh versi yang sama.
@@ -79,6 +93,7 @@ Linux, tanpa Gradle: `./build-all.sh`. Rinciannya di [docs/BUILDING.md](docs/BUI
 GPL-3.0-or-later ([LICENSE](LICENSE)); komponen pihak ketiga di [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 - [Hamachi-emu](https://github.com/ushiushim0/Hamachi-emu) dan [hamachi-engine](https://github.com/ushiushim0/hamachi-engine/tree/hamachi) oleh ushiushim0, dari [Henge](https://github.com/Leviidev/Henge)
+- [iDream](https://github.com/JacobSalih/iDream) oleh JacobSalih, juga turunan Henge (GPL-3.0): gagasan memperbesar disk dan temuan tentang sinyal refresh layar. Kodenya di sini ditulis ulang untuk Android.
 - [metal2vulkan](https://github.com/steelbrain/metal2vulkan) ([perubahan Hamachi-emu](https://github.com/ushiushim0/metal2vulkan/tree/hamachi))
 - `idevicerestore`, `libimobiledevice`, `libplist`, `libirecovery`, `usbmuxd`, `libzip`, `mbedtls`, [libslirp](https://gitlab.freedesktop.org/slirp/libslirp), [LZFSE](https://github.com/lzfse/lzfse), [libadrenotools](https://github.com/bylaws/libadrenotools)
 

@@ -56,6 +56,8 @@ final class Machines {
         int screen;
         /** Its CPUs only on the four fast cores (HV_AFFINITY=5 in the engine), not on the slow ones. */
         boolean bigCores;
+        /** Sends macOS its display's refresh event (HV_PVG_VBLANK in the engine). Off unless chosen: not tried on a tablet yet. */
+        boolean refreshEvents;
         /** The Vulkan driver it draws with: an installed one's id, {@link GpuDrivers#SYSTEM}, or "" when there is none yet. */
         String gpuDriverId;
         /** {@link #TOUCH_DIRECT}: pointer goes where finger touches; {@link #TOUCH_TRACKPAD}: trackpad mode. */
@@ -291,6 +293,7 @@ final class Machines {
         m.trackpadPercent = p.getInt(k + "trackpad", 100);
         m.screen = Math.max(0, Math.min(p.getInt(k + "screen", SCREEN_LIGHT), SCREENS.length - 1));
         m.bigCores = p.getBoolean(k + "bigCores", true);
+        m.refreshEvents = p.getBoolean(k + "refreshEvents", false);
         m.gpuDriverId = GpuDrivers.resolve(c, p.getString(k + "gpuDriverId", ""));
         m.touch = p.getInt(k + "touch", TOUCH_DIRECT);
         m.cursorScale = Math.max(1, Math.min(p.getInt(k + "cursorScale", 2), 4));
@@ -309,6 +312,7 @@ final class Machines {
             .putInt(k + "trackpad", m.trackpadPercent)
             .putInt(k + "screen", m.screen)
             .putBoolean(k + "bigCores", m.bigCores)
+            .putBoolean(k + "refreshEvents", m.refreshEvents)
             .putString(k + "gpuDriverId", m.gpuDriverId != null ? m.gpuDriverId : "")
             .putInt(k + "touch", m.touch)
             .putInt(k + "cursorScale", m.cursorScale)

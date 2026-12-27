@@ -68,6 +68,7 @@ public final class AboutActivity extends Activity {
         col.addView(Ui.heading(this, getString(R.string.about_section_parts)));
         LinearLayout parts = Ui.card(this);
         Ui.addRow(parts, link(R.string.about_engine, "https://github.com/ushiushim0/hamachi-engine/tree/hamachi"));
+        Ui.addRow(parts, link(R.string.about_idream, "https://github.com/JacobSalih/iDream"));
         Ui.addRow(parts, link(R.string.about_gpu, "https://github.com/ushiushim0/metal2vulkan/tree/hamachi"));
         Ui.addRow(parts, link(R.string.about_license, REPO + "/blob/main/LICENSE"));
         Ui.addRow(parts, link(R.string.about_notices, REPO + "/blob/main/THIRD_PARTY_NOTICES.md"));

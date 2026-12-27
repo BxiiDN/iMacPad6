@@ -1,3 +1,19 @@
+diff --git a/android/app/jni/hayate_jni.c b/android/app/jni/hayate_jni.c
+index 4f99c56..b5e8e55 100644
+--- a/android/app/jni/hayate_jni.c
++++ b/android/app/jni/hayate_jni.c
+@@ -405,7 +405,10 @@ JNIEXPORT jint JNICALL Java_dev_hayate_android_Native_knob(JNIEnv *env, jclass c
+     int r = 0;
+     if (name && !strcmp(name, "HV_ADPF")) hv_adpf_set(value), r = 1; /* not the translator's: nothing to flush */
+     else if (name && !strcmp(name, "HV_AFFINITY")) hv_affinity_set(value), r = 1;
+-    else if (name && !strcmp(name, "HV_BALLOON")) { /* MB the guest should hand back (the device: HV_BALLOON set at boot) */
++    else if (name && !strcmp(name, "HV_PVG_VBLANK")) {
++        HvVmapple *b = hv_vm_board();
++        if (b && b->pvg) hv_pvg_lite_set_vblank(b->pvg, value), r = 1;
++    } else if (name && !strcmp(name, "HV_BALLOON")) { /* MB the guest should hand back (the device: HV_BALLOON set at boot) */
+         HvVirtioBalloon *b = hv_vm_board()->balloon;
+         if (b && value >= 0) {
+             fprintf(stderr, "hayate: balloon: the guest has handed over %llu MB; asking for %d MB\n",
 diff --git a/android/host/adpf.c b/android/host/adpf.c
 index de3983a..433bba6 100644
 --- a/android/host/adpf.c
@@ -195,6 +211,133 @@ index 20af5ae..803bdc5 100644
              if (!e->ngrp) continue; /* no base to follow yet */
              /* Track ADD/SUB Xd, Xn, #imm (64-bit, non-flag-setting) when base Xn has an active group. */
              if ((insn & 0xbf800000u) == 0x91000000u) {
+diff --git a/devices/pvg_lite.c b/devices/pvg_lite.c
+index bb6e0ed..59341bf 100644
+--- a/devices/pvg_lite.c
++++ b/devices/pvg_lite.c
+@@ -40,6 +40,7 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
++#include <time.h>
+ 
+ #include "../core/machine.h"
+ #ifdef __ANDROID__
+@@ -53,6 +54,11 @@ struct HvPvgLite {
+     HvGic *gic;
+     pthread_mutex_t mu; /* serializes gfx/iosurface MMIO and polls without holding m->dev_mu */
+     int gfx_irq, iosfc_irq;
++    pthread_mutex_t vblank_mu; /* the refresh events' switch and its thread */
++    pthread_cond_t vblank_cv;
++    int vblank_on, vblank_started;
++    uint32_t vblank_unseen;
++    uint64_t vblanks;
+     int log;
+     uint32_t regs[0x1000 / 4]; /* +1000.. */
+     uint64_t io_regs[0x40 / 8];
+@@ -261,6 +267,69 @@ void hv_pvg_lite_resize(HvPvgLite *p, uint32_t width, uint32_t height, uint32_t
+     os_unfair_lock_unlock(&p->display_lock);
+ }
+ 
++/* The display's refresh event, 60 a second (HV_PVG_VBLANK, a knob of the running Mac too). The guest's mask has bit 3
++   while something waits on the display's timing (a display link); without the event a moving wallpaper stands still
++   when nothing else draws. The event, its bit and its mask are iDream's finding (JacobSalih/iDream, devices/pvg_lite.c,
++   GPL-3.0-or-later). There CPU 0 sends it as it comes by; here a thread does, for a Mac that sleeps between frames.
++   It writes guest memory only under display_lock with the machine not paused, and hv_pvg_lite_quiesce takes that lock
++   once after the pause: nothing changes under a suspend. */
++#define VBLANK_EVENT 8u
++
++int hv_pvg_lite_vblank(HvPvgLite *p) {
++    int sent = 0;
++    os_unfair_lock_lock(&p->display_lock);
++    uint64_t pa = __atomic_load_n(&p->display_pa, __ATOMIC_ACQUIRE);
++    uint8_t *d = pa && __atomic_load_n(&p->m->stw_active, __ATOMIC_SEQ_CST) != 2 ? hv_phys_ptr(p->m, pa, 0x4000) : NULL;
++    if (d && __atomic_load_n((uint32_t *)(d + 0x104), __ATOMIC_ACQUIRE) & VBLANK_EVENT) {
++        uint32_t was = __atomic_fetch_or((uint32_t *)(d + 0x100), VBLANK_EVENT, __ATOMIC_ACQ_REL);
++        /* One the guest has not looked at yet is not sent again at once: a slow guest gets no storm of interrupts. */
++        if (!(was & VBLANK_EVENT) || ++p->vblank_unseen >= 8) {
++            p->vblank_unseen = 0;
++            p->vblanks++;
++            sent = 1;
++            __atomic_fetch_or(&p->disp_status, 1u, __ATOMIC_ACQ_REL); /* display 0 */
++            hv_gicv3_pend(p->gic, p->gfx_irq);
++            if (p->m->ncpus == 1) hv_machine_wake(p->m);
++        }
++    }
++    os_unfair_lock_unlock(&p->display_lock);
++    return sent;
++}
++
++static void *vblank_thread(void *arg) {
++    HvPvgLite *p = arg;
++    struct timespec next;
++    clock_gettime(CLOCK_MONOTONIC, &next);
++    for (;;) {
++        pthread_mutex_lock(&p->vblank_mu);
++        int slept = 0;
++        while (!p->vblank_on) pthread_cond_wait(&p->vblank_cv, &p->vblank_mu), slept = 1;
++        pthread_mutex_unlock(&p->vblank_mu);
++        struct timespec now;
++        clock_gettime(CLOCK_MONOTONIC, &now);
++        next.tv_nsec += 16666667;
++        if (next.tv_nsec >= 1000000000) next.tv_nsec -= 1000000000, next.tv_sec++;
++        int64_t left = (int64_t)(next.tv_sec - now.tv_sec) * 1000000000 + (next.tv_nsec - now.tv_nsec);
++        if (slept || left <= 0) next = now; /* late, or off until now: no catching up */
++        else nanosleep(&(struct timespec){0, (long)left}, NULL);
++        hv_pvg_lite_vblank(p);
++    }
++    return NULL;
++}
++
++void hv_pvg_lite_set_vblank(HvPvgLite *p, int on) {
++    if (!p) return;
++    pthread_mutex_lock(&p->vblank_mu);
++    p->vblank_on = on != 0;
++    if (on && !p->vblank_started) {
++        pthread_t t;
++        if (pthread_create(&t, NULL, vblank_thread, p) == 0) pthread_detach(t), p->vblank_started = 1;
++    }
++    pthread_cond_signal(&p->vblank_cv);
++    pthread_mutex_unlock(&p->vblank_mu);
++    fprintf(stderr, "hengevm: pvg-lite: refresh events %s (%llu sent)\n", on ? "on" : "off", (unsigned long long)p->vblanks);
++}
++
+ static void display_ack(HvPvgLite *p, uint32_t seq) {
+     uint8_t *d = p->display_pa ? hv_phys_ptr(p->m, p->display_pa, 0x4000) : NULL;
+     if (!d) return;
+@@ -960,6 +1029,8 @@ HvPvgMetal *hv_pvg_lite_get_metal(HvPvgLite *p) {
+ 
+ void hv_pvg_lite_quiesce(HvPvgLite *p) {
+     if (!p) return;
++    os_unfair_lock_lock(&p->display_lock); /* a refresh event under way when the machine paused is over now */
++    os_unfair_lock_unlock(&p->display_lock);
+     pthread_mutex_lock(&p->mu);
+     do_root(p);
+     /* Bound iterations so an unresolvable cross-channel barrier cannot hang quiesce. */
+@@ -1145,5 +1216,9 @@ HvPvgLite *hv_pvg_lite_create(HvMachine *m, HvGic *gic, uint64_t gfx_pa, uint64_
+     m->mmio[m->nmmio - 1].self_locked = 1;
+     hv_machine_add_mmio(m, iosfc_pa, 0x10000, p, iosfc_read, iosfc_write, "iosurface");
+     m->mmio[m->nmmio - 1].self_locked = 1;
++    pthread_mutex_init(&p->vblank_mu, NULL);
++    pthread_cond_init(&p->vblank_cv, NULL);
++    const char *vb = getenv("HV_PVG_VBLANK");
++    if (vb && atoi(vb)) hv_pvg_lite_set_vblank(p, 1);
+     return p;
+ }
+diff --git a/devices/pvg_lite.h b/devices/pvg_lite.h
+index 78f8774..760efb7 100644
+--- a/devices/pvg_lite.h
++++ b/devices/pvg_lite.h
+@@ -14,6 +14,9 @@
+ typedef struct HvPvgLite HvPvgLite;
+ 
+ HvPvgLite *hv_pvg_lite_create(HvMachine *m, HvGic *gic, uint64_t gfx_pa, uint64_t iosfc_pa, int gfx_irq, int iosfc_irq);
++/* The display's refresh event (HV_PVG_VBLANK): on or off, any thread; and one of them now, if the guest asks for it (1: sent). */
++void hv_pvg_lite_set_vblank(HvPvgLite *p, int on);
++int hv_pvg_lite_vblank(HvPvgLite *p);
+ /* Completes doorbells rung since the last call. Device lock held. */
+ void hv_pvg_lite_poll(HvPvgLite *p);
+ /* The newest frame, BGRA, width * 4 bytes per row, if drawing has produced one. Returns 0 if so. */
 diff --git a/tests/jit_programs.S b/tests/jit_programs.S
 index 15056be..30d4e7f 100644
 --- a/tests/jit_programs.S
@@ -376,3 +519,90 @@ index ec5e324..76b2094 100644
      /* PAC: compare against the inputs, with canonical pointers in the registers. */
      {
          static HvCpu init, jit;
+diff --git a/tests/test_pvg_vblank.c b/tests/test_pvg_vblank.c
+new file mode 100644
+index 0000000..5ac04fe
+--- /dev/null
++++ b/tests/test_pvg_vblank.c
+@@ -0,0 +1,81 @@
++/* The display's refresh events (devices/pvg_lite.c): asked for or not, unseen, the switch, and nothing while paused. */
++#include "../devices/pvg_lite.c"
++
++static uint8_t page[0x4000];
++static atomic_int pends, wakes;
++
++void hv_gicv3_pend(HvGic *g, int irq) { (void)g; if (irq == 49) atomic_fetch_add(&pends, 1); }
++void hv_machine_wake(HvMachine *m) { (void)m; atomic_fetch_add(&wakes, 1); }
++void *hv_phys_ptr(HvMachine *m, uint64_t pa, uint64_t n) { (void)m; return pa == 0x8000 && n <= sizeof page ? page : NULL; }
++int hv_machine_add_mmio(HvMachine *m, uint64_t pa, uint64_t size, void *o, uint64_t (*r)(void *, uint64_t, unsigned),
++                        void (*w)(void *, uint64_t, uint64_t, unsigned), const char *n) {
++    (void)pa, (void)size, (void)o, (void)r, (void)w, (void)n;
++    m->nmmio++;
++    return 0;
++}
++HvPvgMetal *hv_pvg_metal_create(HvPvgLite *l) { (void)l; return NULL; }
++void hv_pvg_metal_submit(HvPvgMetal *m, HvPvgLite *l, uint32_t ch, uint32_t *c, uint32_t n) { (void)m, (void)l, (void)ch, (void)c, (void)n; }
++int hv_pvg_metal_snapshot(HvPvgMetal *m, uint8_t *b, uint32_t w, uint32_t h) { (void)m, (void)b, (void)w, (void)h; return -1; }
++int hv_pvg_metal_frame(HvPvgMetal *m, const uint8_t **p, uint32_t *w, uint32_t *h) { (void)m, (void)p, (void)w, (void)h; return -1; }
++void hv_pvg_metal_unmap(HvPvgMetal *m, uint32_t k) { (void)m, (void)k; }
++void hv_pvg_metal_cursor_moved(HvPvgMetal *m) { (void)m; }
++void hv_pvg_metal_set_layer(HvPvgMetal *m, void *l) { (void)m, (void)l; }
++uint64_t hv_pvg_metal_gpu_frames(HvPvgMetal *m) { (void)m; return 0; }
++void hv_dma_written(HvMachine *m, uint64_t pa, uint64_t n) { (void)m, (void)pa, (void)n; }
++
++#ifdef __ANDROID__
++int hv_pvg_capture_enabled(void) { return 0; }
++void hv_pvg_capture_command(HvPvgLite *l, uint32_t ch, const uint32_t *c, uint32_t n) { (void)l, (void)ch, (void)c, (void)n; }
++#endif
++
++static int bad;
++#define CHECK(c) do { if (!(c)) printf("FAIL %d: %s\n", __LINE__, #c), bad = 1; } while (0)
++#define EVENTS (*(uint32_t *)(page + 0x100))
++#define MASK (*(uint32_t *)(page + 0x104))
++
++int main(void) {
++    HvMachine *m = calloc(1, sizeof *m);
++    m->ncpus = 1;
++    HvPvgLite *p = hv_pvg_lite_create(m, NULL, 0, 0, 49, 48);
++    CHECK(!hv_pvg_lite_vblank(p)); /* no display yet */
++    p->display_pa = 0x8000;
++    MASK = 7;
++    CHECK(!hv_pvg_lite_vblank(p) && !EVENTS && !pends); /* not asked for */
++    MASK = 0xf, EVENTS = 2;
++    CHECK(hv_pvg_lite_vblank(p) && EVENTS == 0xa && pends == 1 && wakes == 1); /* the others stay */
++    CHECK(gfx_read(p, 0x1014, 4) == 1 && gfx_read(p, 0x1014, 4) == 0);
++    int again = 0;
++    for (int i = 0; i < 16; i++) again += hv_pvg_lite_vblank(p);
++    CHECK(again == 2); /* unseen: every eighth */
++    EVENTS = 0;
++    CHECK(hv_pvg_lite_vblank(p));
++    EVENTS = 0, m->stw_active = 2;
++    CHECK(!hv_pvg_lite_vblank(p) && !EVENTS); /* paused to be saved */
++    m->stw_active = 1;
++    CHECK(hv_pvg_lite_vblank(p)); /* the CPUs' own stops are not that */
++    m->stw_active = 0;
++
++    int before = pends;
++    hv_pvg_lite_set_vblank(p, 1);
++    hv_pvg_lite_set_vblank(p, 1);
++    for (int i = 0; i < 1000; i++) usleep(1000), __atomic_store_n(&EVENTS, 0, __ATOMIC_RELEASE);
++    int n = pends - before;
++    printf("%d a second\n", n);
++    CHECK(n > 40 && n < 80); /* one thread; usleep(1000) takes a little more, so may the second */
++    hv_pvg_lite_set_vblank(p, 0);
++    usleep(60000);
++    before = pends;
++    usleep(200000);
++    CHECK(pends == before);
++    EVENTS = 0;
++    hv_pvg_lite_set_vblank(p, 1);
++    usleep(100000);
++    CHECK(pends > before);
++    m->stw_active = 2;
++    hv_pvg_lite_quiesce(p);
++    EVENTS = 0;
++    usleep(100000);
++    CHECK(!EVENTS);
++    printf(bad ? "test_pvg_vblank: failed\n" : "test_pvg_vblank: ok\n");
++    return bad;
++}

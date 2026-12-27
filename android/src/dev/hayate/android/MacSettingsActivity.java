@@ -27,6 +27,9 @@ public final class MacSettingsActivity extends Activity {
     private Machines.Mac mac;
     private TextView gpuDriverValue;
     private LinearLayout gpuWarning;
+    /** The disk's size: none for a Mac that runs. */
+    private LinearLayout diskCard;
+    private TextView diskUsage;
     private TextView gpuHardwareLine;
     private Ui.Page page;
 
@@ -107,6 +110,11 @@ public final class MacSettingsActivity extends Activity {
                 save();
                 resValue[0].setText(sizeLabel());
             });
+        Switch refresh = Ui.toggleRow(scr, getString(R.string.settings_refresh), getString(R.string.settings_refresh_note), mac.refreshEvents);
+        refresh.setOnCheckedChangeListener((b, on) -> {
+            mac.refreshEvents = on;
+            save();
+        });
         col.addView(scr);
 
         // GPU Driver
@@ -208,6 +216,13 @@ public final class MacSettingsActivity extends Activity {
         st.addView(path);
         Ui.addRow(storage, st);
         col.addView(storage);
+        if (!running) {
+            Ui.spacer(col, 10);
+            diskCard = Ui.card(this);
+            col.addView(diskCard);
+            diskUsage = usage;
+            showDisk();
+        }
 
         // The restore images are the app's, not this Mac's; here because this is where storage is looked for.
         RestoreImages.addSection(this, col);
@@ -234,6 +249,98 @@ public final class MacSettingsActivity extends Activity {
         col.addView(manageSec);
     }
 
+    /** How far the disk being made bigger is, in this process: it goes on when the page is left. */
+    private static volatile int diskPercent;
+
+    /** The part that makes the disk bigger: what to choose, how far it is, or why not. */
+    private void showDisk() {
+        diskCard.removeAllViews();
+        int now = (int) (mac.diskBytes() / DiskGrow.GB);
+        int most = DiskGrow.most(mac.diskBytes(), mac.dir.getUsableSpace());
+        diskUsage.setText(getString(R.string.settings_storage_usage, Ui.bytes(mac.bytesUsed()), Ui.bytes(mac.diskBytes())));
+        if (DiskGrow.busy(mac.dir)) {
+            LinearLayout box = diskBox();
+            TextView t = Ui.tnum(Ui.text(this, "", 14.5f, Ui.TEXT));
+            box.addView(t);
+            Ui.spacer(box, 8);
+            ProgressBar bar = Ui.bar(this);
+            box.addView(bar);
+            note(box, R.string.disk_growing_note);
+            diskCard.setKeepScreenOn(true);
+            new Runnable() {
+                @Override
+                public void run() {
+                    if (isDestroyed()) return;
+                    if (!DiskGrow.busy(mac.dir)) {
+                        showDisk();
+                        return;
+                    }
+                    t.setText(getString(R.string.disk_growing, diskPercent));
+                    bar.setProgress(diskPercent * 10);
+                    diskCard.postDelayed(this, 400);
+                }
+            }.run();
+            return;
+        }
+        diskCard.setKeepScreenOn(false);
+        if (mac.suspended() || most < now + DiskGrow.STEP_GB) {
+            LinearLayout box = diskBox();
+            TextView t = Ui.text(this, getString(R.string.disk_title), 14.5f, Ui.DIM);
+            box.addView(t);
+            note(box, mac.suspended() ? R.string.disk_suspended : now >= DiskGrow.MAX_GB - DiskGrow.STEP_GB ? R.string.disk_biggest : R.string.disk_no_room);
+            return;
+        }
+        int[] gb = {now + DiskGrow.STEP_GB};
+        Ui.sliderRow(diskCard, getString(R.string.disk_title), now + DiskGrow.STEP_GB, most, DiskGrow.STEP_GB, gb[0], v -> v + " GB", v -> gb[0] = v);
+        LinearLayout box = diskBox();
+        box.addView(Ui.text(this, getString(R.string.disk_note), 12.5f, Ui.FAINT));
+        Ui.spacer(box, 10);
+        box.addView(Ui.pill(this, getString(R.string.disk_button), false, v -> Ui.dialog(this, getString(R.string.disk_confirm_title, now, gb[0]),
+            getString(R.string.disk_confirm), getString(R.string.disk_button), Ui.ACCENT, () -> grow(gb[0]), getString(R.string.dialog_cancel))),
+            new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    private LinearLayout diskBox() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 14));
+        Ui.addRow(diskCard, box);
+        return box;
+    }
+
+    private void note(LinearLayout box, int text) {
+        TextView t = Ui.text(this, getString(text), 12.5f, Ui.FAINT);
+        t.setPadding(0, Ui.dp(this, 6), 0, 0);
+        box.addView(t);
+    }
+
+    private void grow(int gb) {
+        android.content.Context app = getApplicationContext();
+        File dir = mac.dir;
+        diskPercent = 0;
+        Thread t = new Thread(() -> {
+            String title, text;
+            try {
+                boolean itself = DiskGrow.run(app, dir, gb, p -> diskPercent = p);
+                title = getString(R.string.disk_done, gb);
+                text = itself ? getString(R.string.disk_done_itself) : getString(R.string.disk_done_command, DiskGrow.COMMAND);
+            } catch (Exception e) {
+                title = getString(R.string.disk_failed);
+                text = getString(R.string.disk_failed_body, String.valueOf(e.getMessage()));
+            }
+            String head = title, body = text;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                showDisk();
+                Ui.dialog(this, head, body, getString(android.R.string.ok), Ui.ACCENT, null, null);
+            });
+        }, "imacpad6-disk");
+        t.start();
+        diskCard.postDelayed(() -> {
+            if (!isDestroyed() && DiskGrow.busy(dir)) showDisk();
+        }, 150);
+    }
+
     private String sizeLabel() {
         int[] s = Machines.screenSize(mac.screen);
         return s[0] + " × " + s[1] + (s[2] > 0 ? " · HiDPI" : "");
@@ -244,6 +351,7 @@ public final class MacSettingsActivity extends Activity {
             getString(R.string.dialog_delete_mac_title, mac.name),
             getString(R.string.dialog_delete_mac_message, Ui.bytes(usedBytes)),
             getString(R.string.dialog_delete), Ui.BAD, () -> {
+                if (DiskGrow.busy(mac.dir)) return;
                 Machines.forget(this, mac.dir);
                 finish();
             },

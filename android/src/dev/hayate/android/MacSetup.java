@@ -48,12 +48,12 @@ final class MacSetup {
     }
 
     /** Takes back a write to the disk that did not finish (the app was killed in the middle). Before anything reads the disk. */
-    static void recover(File dir) throws IOException {
+    static synchronized void recover(File dir) throws IOException {
         Apfs.recover(disk(dir), new File(dir, JOURNAL));
     }
 
     /** What the disk of a Mac that does not run says. Reads it: not for the UI thread. */
-    static int state(Context c, File dir) {
+    static synchronized int state(Context c, File dir) {
         try {
             recover(dir);
             try (Apfs d = Apfs.open(disk(dir))) {
@@ -67,7 +67,7 @@ final class MacSetup {
     }
 
     /** Puts the answers on the disk of a Mac that is off (not running, not suspended). */
-    static void apply(Context c, File dir, Answers a) throws IOException {
+    static synchronized void apply(Context c, File dir, Answers a) throws IOException {
         File disk = disk(dir), journal = new File(dir, JOURNAL);
         try {
             undo(c, dir);
@@ -94,7 +94,7 @@ final class MacSetup {
     }
 
     /** Takes a setup that waits off the disk again: macOS asks itself then. Nothing when none waits. */
-    static void undo(Context c, File dir) throws IOException {
+    static synchronized void undo(Context c, File dir) throws IOException {
         recover(dir);
         File disk = disk(dir);
         try (Apfs d = Apfs.open(disk)) {
@@ -106,7 +106,7 @@ final class MacSetup {
         log(c, "taken back", null);
     }
 
-    private static void log(Context c, String what, Exception e) {
+    static void log(Context c, String what, Exception e) {
         File f = new File(c.getFilesDir(), LOG);
         try (FileOutputStream o = new FileOutputStream(f, f.length() < 32768)) {
             o.write((new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new java.util.Date()) + "  " + what
@@ -191,11 +191,16 @@ final class MacSetup {
             language += "-" + a.region;
             locale += "_" + a.region;
         }
+        return daemon("app.imacpad6.setup", "/bin/sh", "-c", SCRIPT, "setup", a.account, a.fullName, a.password, language, locale, a.zone, a.logIn ? "1" : "0");
+    }
+
+    /** A launch daemon's file: that command, as root, when macOS starts. */
+    static String daemon(String label, String... command) {
         StringBuilder s = new StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
             + "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
-            + "<plist version=\"1.0\"><dict><key>Label</key><string>app.imacpad6.setup</string><key>RunAtLoad</key><true/>"
+            + "<plist version=\"1.0\"><dict><key>Label</key><string>" + label + "</string><key>RunAtLoad</key><true/>"
             + "<key>EnvironmentVariables</key><dict><key>PATH</key><string>/usr/bin:/bin:/usr/sbin:/sbin</string></dict><key>ProgramArguments</key><array>");
-        for (String p : new String[] {"/bin/sh", "-c", SCRIPT, "setup", a.account, a.fullName, a.password, language, locale, a.zone, a.logIn ? "1" : "0"})
+        for (String p : command)
             s.append("<string>").append(p.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")).append("</string>");
         return s.append("</array></dict></plist>\n").toString();
     }

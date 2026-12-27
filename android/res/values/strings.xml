@@ -389,4 +389,22 @@
     <string name="home_setup_waiting">Your setup is ready: macOS makes the account at the next start, which takes longer than usual.</string>
     <string name="home_session_stopped">The Mac stopped unexpectedly</string>
     <string name="home_session_stopped_body">macOS was not shut down, but it can be started again. Before that, close other apps. If it stops again, share the logs with the developer.</string>
+    <string name="settings_refresh">Display refresh signal (experimental)</string>
+    <string name="settings_refresh_note">Tells macOS 60 times a second that its screen refreshed. Try it if a wallpaper or animation stands still. It uses a little more power, and applies at once.</string>
+    <string name="disk_title">Make the disk bigger</string>
+    <string name="disk_note">The Mac has to be shut down. A disk can’t be made smaller again.</string>
+    <string name="disk_button">Make bigger</string>
+    <string name="disk_confirm_title">From %1$d GB to %2$d GB?</string>
+    <string name="disk_confirm">Your files stay where they are: only macOS’s recovery part moves. If the app closes in the middle, the disk stays as it was. This hasn’t been tried on a real Pad 6 yet, so keep a copy of anything you can’t lose.</string>
+    <string name="disk_growing">Making the disk bigger… %1$d%%</string>
+    <string name="disk_growing_note">The Mac can start when this is done.</string>
+    <string name="disk_suspended">The Mac is suspended. Resume it and shut it down first.</string>
+    <string name="disk_no_room">Not enough free storage on this tablet.</string>
+    <string name="disk_biggest">The disk is as big as it can get here.</string>
+    <string name="disk_done">The disk has %1$d GB now</string>
+    <string name="disk_done_itself">macOS takes the new space the next time it starts. That can take a few minutes after the desktop appears.</string>
+    <string name="disk_done_command">To let macOS use the new space, start it, open Terminal and run:\n\n%1$s</string>
+    <string name="disk_failed">The disk wasn’t made bigger</string>
+    <string name="disk_failed_body">Reason: %1$s.\n\nThe details are in the logs (Share logs).</string>
+    <string name="about_idream">Disk growth and refresh signal: ideas from iDream</string>
 </resources>
