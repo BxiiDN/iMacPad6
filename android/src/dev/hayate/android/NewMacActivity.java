@@ -112,6 +112,7 @@ public final class NewMacActivity extends Activity {
         if (Native.state() != Native.NOT_STARTED) {
             startActivity(new Intent(this, NewMacActivity.class).putExtra(FOR_IPAD, forIpad()));
             finish();
+            ExitInfo.mark(this, "a new Mac needs a new process");
             android.os.Process.killProcess(android.os.Process.myPid());
             return;
         }
@@ -813,7 +814,10 @@ public final class NewMacActivity extends Activity {
         boolean used = Native.state() != Native.NOT_STARTED;
         job = null;
         finish();
-        if (used) android.os.Process.killProcess(android.os.Process.myPid());
+        if (used) {
+            ExitInfo.mark(this, "back to Home after an installation");
+            android.os.Process.killProcess(android.os.Process.myPid());
+        }
     }
 
     private void confirmStop() {

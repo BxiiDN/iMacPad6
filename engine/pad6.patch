@@ -12,7 +12,7 @@ index eba7aa1..9f3e192 100644
  # the Mac and iOS), built from android/third_party/libslirp with a small stand-in for the part of GLib
  # it uses (android/third_party/glib-shim), and the guest's DNS through Android's resolver
 diff --git a/android/app/jni/hayate_jni.c b/android/app/jni/hayate_jni.c
-index 4f99c56..1673184 100644
+index 4f99c56..f6d3644 100644
 --- a/android/app/jni/hayate_jni.c
 +++ b/android/app/jni/hayate_jni.c
 @@ -25,6 +25,7 @@
@@ -32,7 +32,7 @@ index 4f99c56..1673184 100644
      fprintf(stderr, "hayate: Henge engine, %d CPUs, %d MB RAM, display %ux%u (%dx%d mm), ecid %llu, kernel command line + \"%s\"\n",
              cpus, ram_mb, screen_w, screen_h, width_mm, height_mm, (unsigned long long)ecid, boot_args);
      LOG("starting the Mac in %s (Henge engine, %d CPUs, %d MB)", dir, cpus, ram_mb);
-@@ -405,7 +408,10 @@ JNIEXPORT jint JNICALL Java_dev_hayate_android_Native_knob(JNIEnv *env, jclass c
+@@ -405,11 +408,14 @@ JNIEXPORT jint JNICALL Java_dev_hayate_android_Native_knob(JNIEnv *env, jclass c
      int r = 0;
      if (name && !strcmp(name, "HV_ADPF")) hv_adpf_set(value), r = 1; /* not the translator's: nothing to flush */
      else if (name && !strcmp(name, "HV_AFFINITY")) hv_affinity_set(value), r = 1;
@@ -44,6 +44,11 @@ index 4f99c56..1673184 100644
          HvVirtioBalloon *b = hv_vm_board()->balloon;
          if (b && value >= 0) {
              fprintf(stderr, "hayate: balloon: the guest has handed over %llu MB; asking for %d MB\n",
+-                    (unsigned long long)(hv_virtio_balloon_actual(b) >> 20), (int)value);
++                    (unsigned long long)(hv_virtio_balloon_held(b) >> 20), (int)value);
+             hv_virtio_balloon_set_target(b, (uint64_t)value << 20);
+             r = 1;
+         }
 @@ -601,6 +607,16 @@ JNIEXPORT void JNICALL Java_dev_hayate_android_Native_powerButton(JNIEnv *env, j
      if (pthread_create(&t, NULL, power_release, NULL) == 0) pthread_detach(t);
  }
@@ -111,9 +116,18 @@ index de3983a..433bba6 100644
      const int *l = on_fast ? fast : slow;
      int k = on_fast ? nf : ns, j = affinity == 4 && !on_fast ? i - (nf < 2 ? nf : 2) : i;
 diff --git a/android/host/balloon_auto.c b/android/host/balloon_auto.c
-index f0f7eda..215e7fb 100644
+index f0f7eda..d5d4eb4 100644
 --- a/android/host/balloon_auto.c
 +++ b/android/host/balloon_auto.c
+@@ -29,7 +29,7 @@
+ static HvVirtioBalloon *balloon;
+ static HvMachine *machine;
+ static uint64_t ram_bytes;
+-static uint64_t trim_boost_bytes;
++static uint64_t trim_to; /* what Android's own warnings ask for, reached in the thread's steps */
+ static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+ 
+ static uint64_t env_mb(const char *name, uint64_t dflt) {
 @@ -37,21 +37,36 @@ static uint64_t env_mb(const char *name, uint64_t dflt) {
      return (v && *v ? (uint64_t)atoll(v) : dflt) * MB;
  }
@@ -155,9 +169,100 @@ index f0f7eda..215e7fb 100644
  /* This process's major faults so far: pages read back from zram or a file. */
  static uint64_t major_faults(void) {
      char s[1024];
-@@ -104,6 +119,9 @@ static void *balloon_thread(void *arg) {
+@@ -65,6 +80,65 @@ static uint64_t major_faults(void) {
+     return p ? strtoull(p + 1, NULL, 10) : 0;
+ }
+ 
++/* " (memory a, mapped files b, shared c, in swap d)" in MB: "shared" is the guest's memory when it is not a file in storage. */
++static const char *parts(char *out, size_t size) {
++    static const char *const name[] = {"RssAnon:", "RssFile:", "RssShmem:", "VmSwap:"};
++    unsigned long long mb[4] = {0};
++    char line[128];
++    FILE *f = fopen("/proc/self/status", "r");
++    out[0] = 0;
++    if (!f) return out;
++    while (fgets(line, sizeof line, f))
++        for (int i = 0; i < 4; i++)
++            if (!strncmp(line, name[i], strlen(name[i]))) mb[i] = strtoull(line + strlen(name[i]), NULL, 10) >> 10;
++    fclose(f);
++    snprintf(out, size, " (memory %llu, mapped files %llu, shared %llu, in swap %llu)", mb[0], mb[1], mb[2], mb[3]);
++    return out;
++}
++
++/* Android 17 can limit an app's memory by itself, whatever the phone has free (an 8 GB one: 5 GB on the screen, 3 GB
++   not), and ends the app over it with the same signal 9. The limit is in its cgroup, which not every phone lets it read. */
++static void tell_limits(int first) {
++    static const char *const file[] = {"memory.current", "memory.high", "memory.max", "memory.swap.max", "memory.events"};
++    static char dir[2][320];
++    static unsigned long long last_events[2];
++    if (first) {
++        char line[256];
++        FILE *f = fopen("/proc/self/cgroup", "r");
++        while (f && fgets(line, sizeof line, f))
++            if (!strncmp(line, "0::/", 4)) {
++                line[strcspn(line, "\n")] = 0;
++                snprintf(dir[0], sizeof dir[0], "/sys/fs/cgroup%s", line + 3);
++                snprintf(dir[1], sizeof dir[1], "%s", dir[0]);
++                char *up = strrchr(dir[1], '/'); /* the app's, over the process's */
++                if (up) *up = 0;
++            }
++        if (f) fclose(f);
++        if (!dir[0][0]) fprintf(stderr, "hayate: memory: no cgroup of its own\n");
++    }
++    for (int d = 0; d < 2 && dir[d][0]; d++) {
++        char out[400] = "", v[200];
++        unsigned long long events = 0;
++        for (int i = 0; i < 5; i++) {
++            char path[400];
++            snprintf(path, sizeof path, "%s/%s", dir[d], file[i]);
++            FILE *f = fopen(path, "r");
++            if (!f) continue;
++            size_t n = fread(v, 1, sizeof v - 1, f);
++            fclose(f);
++            v[n] = 0;
++            if (i == 4)
++                for (char *p = v; (p = strpbrk(p, "0123456789")); ) events += strtoull(p, &p, 10);
++            else if (v[0] >= '0' && v[0] <= '9') snprintf(v, sizeof v, "%llu MB", strtoull(v, NULL, 10) >> 20);
++            for (char *p = v; *p; p++) if (*p == '\n') *p = p[1] ? ',' : 0;
++            snprintf(out + strlen(out), sizeof out - strlen(out), " %s %s;", file[i] + 7, v);
++        }
++        if (first || events != last_events[d]) /* events: how often it was over */
++            fprintf(stderr, "hayate: memory: Android's limits for the %s:%s\n", d ? "app" : "process", out[0] ? out : " not readable");
++        last_events[d] = events;
++    }
++}
++
+ static uint64_t total_ram_bytes(void) {
+     long pages = sysconf(_SC_PHYS_PAGES), psz = sysconf(_SC_PAGESIZE);
+     return (pages > 0 && psz > 0) ? (uint64_t)pages * (uint64_t)psz : 0;
+@@ -85,9 +159,9 @@ static uint64_t default_keep_mb(uint64_t guest_bytes) {
+ 
+ static uint64_t default_low_mb(void) {
+     uint64_t total = total_ram_bytes();
+-    /* Trigger only under genuine memory pressure (8% of RAM, clamped 700..950 MB),
+-       not when the device still has ~1.5 GB free during normal macOS usage. */
+-    return total ? clamp_u64((total * 8) / 100 / MB, 700, 950) : 800;
++    /* 12% of RAM, 700..950 MB: 911 MB on the Pad 6. macOS's start took 200 MB a second there (2026-12-28), so with
++       less there is no time left; the ~1.5 GB free of normal use stays well above. */
++    return total ? clamp_u64((total * 12) / 100 / MB, 700, 950) : 800;
+ }
+ 
+ static void *balloon_thread(void *arg) {
+@@ -97,13 +171,20 @@ static void *balloon_thread(void *arg) {
+     uint64_t dflt_high = dflt_low + 700;
+     uint64_t dflt_keep = default_keep_mb(ram_bytes);
+     const uint64_t low = env_mb("HV_BALLOON_LOW", dflt_low), high = env_mb("HV_BALLOON_HIGH", dflt_high);
+-    const uint64_t keep = env_mb("HV_BALLOON_KEEP", dflt_keep), step = 128 * MB;
++    const uint64_t keep = env_mb("HV_BALLOON_KEEP", dflt_keep);
++    /* A small step: macOS writes the pages before it hands them over, so each step first takes that much more. */
++    const uint64_t step = 64 * MB;
+     const uint64_t most = ram_bytes > keep ? ram_bytes - keep : 0;
+     uint64_t target = 0;
+     const char *sf = getenv("HV_SHED_FAULTS");
      const uint64_t shed_at = sf && *sf ? strtoull(sf, NULL, 10) : 8000;
      uint64_t faults = major_faults();
++    char split[160];
++    tell_limits(1);
      int slow = 0, rest = 0;
 +    /* Once a minute, and as soon as it falls: what a log needs to tell whether Android ended the app for memory (that leaves no line). */
 +    uint64_t told_faults = faults, told_avail = ~0ull;
@@ -165,19 +270,71 @@ index f0f7eda..215e7fb 100644
      const int ahead_set = getenv("HV_AHEAD") != NULL, ahead = hv_knob[HV_K_AHEAD];
      fprintf(stderr, "hayate: balloon: automatic (grows under %llu MB free, shrinks over %llu MB; at most %llu MB)\n",
              (unsigned long long)(low / MB), (unsigned long long)(high / MB), (unsigned long long)(most / MB));
-@@ -123,6 +141,12 @@ static void *balloon_thread(void *arg) {
+@@ -123,27 +204,33 @@ static void *balloon_thread(void *arg) {
          }
          uint64_t avail = mem_available();
          if (!avail) continue;
 +        if (++since >= 60 || (since >= 5 && avail + 512 * MB < told_avail && avail < high)) {
-+            fprintf(stderr, "hayate: memory: %llu MB free, swap %llu MB free; the app holds %llu MB; %llu pages read back in %d s\n",
++            fprintf(stderr, "hayate: memory: %llu MB free, swap %llu MB free; the app holds %llu MB%s; %llu pages read back in %d s\n",
 +                    (unsigned long long)(avail / MB), (unsigned long long)(meminfo("SwapFree:") / MB), (unsigned long long)(resident() / MB),
-+                    (unsigned long long)(f1 - told_faults), since);
++                    parts(split, sizeof split), (unsigned long long)(f1 - told_faults), since);
++            tell_limits(0);
 +            since = 0, told_faults = f1, told_avail = avail;
 +        }
          /* Blocks made ahead are about a third of all; with 1 instead of 4 a film's first minute kept its pictures and 190 MB less. */
          if (!ahead_set && avail < low + 600 * MB) hv_knob[HV_K_AHEAD] = 1;
          else if (!ahead_set && avail > high) hv_knob[HV_K_AHEAD] = ahead;
+-        uint64_t actual = hv_virtio_balloon_actual(balloon);
++        uint64_t held = hv_virtio_balloon_held(balloon);
+         pthread_mutex_lock(&mu);
+-        uint64_t boost = trim_boost_bytes;
++        if (trim_to > most) trim_to = most;
++        if (avail > high) trim_to = 0;
++        if (!target && held > step) target = held; /* a resumed Mac's */
+         uint64_t want = target;
+-        /* Grow once caught up, or immediately up to actual + boost when Android signals critical trim. */
+-        if (boost > 0) {
+-            uint64_t urgent = actual + boost;
+-            if (urgent > most) urgent = most;
+-            if (urgent > want) want = urgent;
+-            if (avail > high) trim_boost_bytes = 0;
++        /* Up a step once the last one is here; down a step when there is room to spare. */
++        if ((avail < low || want < trim_to) && want < most && held + step / 2 >= want) {
++            uint64_t up = held / 3 + MB > step ? held / 3 + MB : step; /* the least macOS's driver takes well (virtio_balloon.c) */
++            want = want + up < most ? want + up : most;
+         }
+-        if (avail < low && want < most && actual + 64 * MB >= want) want = want + step < most ? want + step : most;
+-        else if (avail > high && want && !boost) want = want > step ? want - step : 0;
++        else if (avail > high && want) want = want > step ? want - step : 0;
+         if (want != target) {
+             target = want;
+             pthread_mutex_unlock(&mu);
+             fprintf(stderr, "hayate: balloon: phone %llu MB free, guest handed over %llu MB: asking for %llu MB\n",
+-                    (unsigned long long)(avail / MB), (unsigned long long)(actual / MB), (unsigned long long)(target / MB));
++                    (unsigned long long)(avail / MB), (unsigned long long)(held / MB), (unsigned long long)(target / MB));
+             hv_virtio_balloon_set_target(balloon, target);
+         } else {
+             pthread_mutex_unlock(&mu);
+@@ -162,15 +249,11 @@ void hv_balloon_auto_trim(int level) {
+     if (!bump) return;
+     hv_machine_shed(machine);
+     pthread_mutex_lock(&mu);
+-    if (bump > trim_boost_bytes) trim_boost_bytes = bump;
+-    uint64_t target = hv_virtio_balloon_actual(balloon) + bump;
+-    uint64_t keep = env_mb("HV_BALLOON_KEEP", default_keep_mb(ram_bytes));
+-    uint64_t most = ram_bytes > keep ? ram_bytes - keep : 0;
+-    if (target > most) target = most;
++    uint64_t to = hv_virtio_balloon_held(balloon) + bump;
++    if (to > trim_to) trim_to = to;
+     pthread_mutex_unlock(&mu);
+-    fprintf(stderr, "hayate: balloon: Android trim level %d (avail %llu MB) -> asking for %llu MB\n",
+-            level, (unsigned long long)(avail / MB), (unsigned long long)(target / MB));
+-    hv_virtio_balloon_set_target(balloon, target);
++    fprintf(stderr, "hayate: balloon: Android trim level %d (%llu MB free): up to %llu MB from the guest\n",
++            level, (unsigned long long)(avail / MB), (unsigned long long)(to / MB));
+ }
+ 
+ void hv_balloon_auto_start(HvVirtioBalloon *b, uint64_t guest_ram, HvMachine *m) {
 diff --git a/android/host/serial_setup.c b/android/host/serial_setup.c
 new file mode 100644
 index 0000000..49b8405
@@ -668,6 +825,329 @@ index 78f8774..760efb7 100644
  /* Completes doorbells rung since the last call. Device lock held. */
  void hv_pvg_lite_poll(HvPvgLite *p);
  /* The newest frame, BGRA, width * 4 bytes per row, if drawing has produced one. Returns 0 if so. */
+diff --git a/devices/virtio_balloon.c b/devices/virtio_balloon.c
+index 626baba..006ba54 100644
+--- a/devices/virtio_balloon.c
++++ b/devices/virtio_balloon.c
+@@ -6,6 +6,7 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include <sys/mman.h>
++#include <time.h>
+ #include <unistd.h>
+ #ifdef __linux__
+ #include <linux/falloc.h>
+@@ -25,7 +26,22 @@ static uint64_t balloon_host_page(void) {
+ #define PFN_SHIFT 12 /* the protocol's page, whatever the guest's own is */
+ #define CFG_NUM_PAGES 0
+ #define CFG_ACTUAL 4
+-#define MAX_PFNS 4096
++#define CHUNK_PFNS 4096 /* read at once; a list may be far longer */
++#define GUEST_PAGE 0x4000ull
++
++/* What macOS's driver (AppleVirtIOBalloon, read from 13.6's kernel on 2026-12-28) does with num_pages. It keeps a count
++   of its own, in 4 KB pages, and at every config change and every finished list compares:
++     num_pages > count: takes (num_pages - count) pages *of 16 KB*, lists each as four, adds the four to its count;
++     num_pages < count: gives back (count - num_pages) pages of 16 KB, if it has as many.
++   So 256 asked at once is 4 MB, not 1, and unless num_pages is moved to the new count before the driver looks again it
++   goes on to give pages back (or, holding too few, does nothing, now and at the next request). 1 GB asked of a 3 GB
++   guest took all it had: kernel panic. Hence: num_pages is always count + what is wanted now, and becomes the count as
++   soon as the list is here.
++   Right after taking n it also compares its new count with the num_pages it read before, and so gives back 3n, if it
++   had that many: from 192 MB up by 64 it went down to 64. With n over a third of what it has there are too few, and
++   nothing happens: a smaller step up is made larger, and what is too much given back after it, which is exact.
++   A driver that took 4 KB pages would hand over a quarter; the first list tells (b->unit).
++   Its "actual" is the driver's: it adds the list's length as the device returns it. */
+ 
+ /* Host pages [off, off + len) of guest RAM are no longer the guest's: give them back to the OS. A file's
+    pages go at once (a hole); anonymous memory is marked reusable, which the kernel drops before compressing
+@@ -64,29 +80,52 @@ static void take_back(HvVirtioBalloon *b, uint64_t off, uint64_t len) {
+     b->taken_back += len / HOST_PAGE;
+ }
+ 
++/* The driver's count, in 16 KB pages: every page it listed, also one that could not be given back here. */
++static uint32_t held_pages(const HvVirtioBalloon *b) {
++    return b->inflated_pfns > b->deflated_pfns ? (uint32_t)((b->inflated_pfns - b->deflated_pfns) / 4) : 0;
++}
++
++static void put_num_pages(HvVirtioBalloon *b, uint32_t n) {
++    memcpy(b->vio.config + CFG_NUM_PAGES, &n, 4);
++    b->num_pages = n;
++}
++
+ /* One element's page numbers, coalesced into runs of whole host pages. A driver may list the four 4 KB quarters
+    of each 16 KB page, or (thinking in its own page size) only the first: both are handled, the second when no
+    page number in the element has a quarter other than 0. */
+-static void handle(HvVirtioBalloon *b, const HvVirtqElem *e, int inflate) {
+-    static uint32_t pfn[MAX_PFNS];
+-    uint32_t bytes = hv_virtq_read(&b->vio, e, 0, pfn, sizeof pfn);
+-    uint32_t n = bytes / 4;
++static uint32_t handle(HvVirtioBalloon *b, const HvVirtqElem *e, int inflate) {
++    const uint32_t before = held_pages(b);
++    static uint32_t pfn[CHUNK_PFNS];
++    /* macOS lists all it was asked for in one element: 64 MB are 16,384 numbers. Every one of them has to be read, or
++       the guest has filled and given up pages that never become the phone's. */
++    uint32_t total = 0, most = (uint32_t)(b->ram_size >> PFN_SHIFT);
+     int whole_pages = 1; /* every page number is the first quarter of a host page */
+-    for (uint32_t i = 0; i < n; i++)
+-        if (pfn[i] & 3) { whole_pages = 0; break; }
+-    if (!b->told_pattern && n) {
+-        b->told_pattern = 1;
+-        fprintf(stderr, "hengevm: balloon: the guest lists %s (first %u: %x %x %x %x)\n",
+-                whole_pages ? "one page number per 16 KB page" : "4 KB page numbers", n,
+-                pfn[0], n > 1 ? pfn[1] : 0, n > 2 ? pfn[2] : 0, n > 3 ? pfn[3] : 0);
++    for (;;) {
++        uint32_t n = total < most ? hv_virtq_read(&b->vio, e, total * 4, pfn, sizeof pfn) / 4 : 0;
++        for (uint32_t i = 0; i < n && whole_pages; i++)
++            if (pfn[i] & 3) whole_pages = 0;
++        if (!b->told_pattern && n) {
++            b->told_pattern = 1;
++            fprintf(stderr, "hengevm: balloon: the guest lists %s (%x %x %x %x)\n",
++                    whole_pages ? "one page number per 16 KB page" : "4 KB page numbers",
++                    pfn[0], n > 1 ? pfn[1] : 0, n > 2 ? pfn[2] : 0, n > 3 ? pfn[3] : 0);
++        }
++        total += n;
++        if (n < CHUNK_PFNS) break;
+     }
+-    if (inflate) b->inflated_pfns += n; else b->deflated_pfns += n;
++    uint32_t listed = whole_pages ? total * 4 : total;
++    if (inflate) b->inflated_pfns += listed; else b->deflated_pfns += listed;
+     uint64_t run_off = 0, run_len = 0;
+     uint64_t page = ~0ull;
+-    uint32_t quarters = 0;
+-    for (uint32_t i = 0; i <= n; i++) {
+-        uint64_t pa = i < n ? (uint64_t)pfn[i] << PFN_SHIFT : 0;
+-        uint64_t this_page = i < n ? (pa & ~(HOST_PAGE - 1)) : ~1ull;
++    uint32_t quarters = 0, have = 0;
++    for (uint32_t i = 0; i <= total; i++) {
++        if (i < total && i % CHUNK_PFNS == 0) {
++            have = hv_virtq_read(&b->vio, e, i * 4, pfn, sizeof pfn) / 4;
++            if (!have) total = i; /* cannot happen: it was there a moment ago */
++        }
++        uint32_t nr = i < total ? pfn[i % CHUNK_PFNS] : 0;
++        uint64_t pa = (uint64_t)nr << PFN_SHIFT;
++        uint64_t this_page = i < total ? (pa & ~(HOST_PAGE - 1)) : ~1ull;
+         if (this_page != page) { /* the page before is complete, or not */
+             if (page != ~0ull) {
+                 int whole = whole_pages || quarters == 0xf;
+@@ -102,9 +141,22 @@ static void handle(HvVirtioBalloon *b, const HvVirtqElem *e, int inflate) {
+             }
+             page = this_page, quarters = 0;
+         }
+-        if (i < n) quarters |= 1u << ((pa >> PFN_SHIFT) & 3);
++        if (i < total) quarters |= 1u << (nr & 3);
+     }
+     if (run_len) (inflate ? give_back : take_back)(b, run_off, run_len);
++    /* "actual" is ours to keep, as in Apple's own device: macOS never writes it, reads it after each list, and works out
++       what is still wanted from it. Left at 0, it answered the first request and hung in the second. */
++    uint32_t now = held_pages(b), asked = b->num_pages > before * 4 ? b->num_pages - before * 4 : 0;
++    if (inflate && !b->unit && asked && now > before) b->unit = (now - before) * 2 > asked ? 1 : 4;
++    put_num_pages(b, now * 4);
++    b->pending = 0;
++    uint64_t held = hv_virtio_balloon_held(b), last = b->told_held;
++    if (!last || (held > last ? held - last : last - held) >= 256u << 20) {
++        b->told_held = held ? held : 1;
++        fprintf(stderr, "hengevm: balloon: the guest has given %llu MB of the %llu MB asked\n",
++                (unsigned long long)(held >> 20), (unsigned long long)(b->target * GUEST_PAGE >> 20));
++    }
++    return total * 4;
+ }
+ 
+ static void notify(HvVirtio *v, int q) {
+@@ -113,27 +165,16 @@ static void notify(HvVirtio *v, int q) {
+     static HvVirtqElem e;
+     int any = 0, r;
+     while ((r = hv_virtq_pop(v, q, &e)) > 0) {
+-        handle(b, &e, q == INFLATEQ);
+-        hv_virtq_push(v, q, &e, 0);
++        uint32_t len = handle(b, &e, q == INFLATEQ);
++        hv_virtq_push(v, q, &e, len); /* the driver counts by it */
+         any = 1;
+     }
+     if (any) hv_virtio_interrupt(v);
+ }
+ 
+ static void config_write(HvVirtio *v, uint32_t off, uint64_t val, unsigned size) {
+-    HvVirtioBalloon *b = v->dev;
+     if (off < CFG_ACTUAL || off + size > CFG_ACTUAL + 4) return; /* num_pages is the host's */
+     memcpy(v->config + off, &val, size);
+-    uint32_t actual;
+-    memcpy(&actual, v->config + CFG_ACTUAL, 4);
+-    static uint32_t last_told;
+-    /* every 256 MB of change, and the first */
+-    if (!last_told || (actual > last_told ? actual - last_told : last_told - actual) >= (256u << 20) >> PFN_SHIFT) {
+-        last_told = actual ? actual : 1;
+-        fprintf(stderr, "hengevm: balloon: the guest has given %u MB of the %u MB asked; %llu MB back to the OS so far\n",
+-                actual >> (20 - PFN_SHIFT), b->applied >> (20 - PFN_SHIFT),
+-                (unsigned long long)((b->given_back - b->taken_back) * HOST_PAGE >> 20));
+-    }
+ }
+ 
+ HvVirtioBalloon *hv_virtio_balloon_create(HvMachine *m, HvPcie *bus, uint8_t *ram, uint64_t ram_pa, uint64_t ram_size, int ram_fd) {
+@@ -155,24 +196,44 @@ HvVirtioBalloon *hv_virtio_balloon_create(HvMachine *m, HvPcie *bus, uint8_t *ra
+ 
+ void hv_virtio_balloon_set_target(HvVirtioBalloon *b, uint64_t bytes) {
+     if (!b) return;
+-    uint64_t pages = (bytes > b->ram_size ? b->ram_size : bytes) >> PFN_SHIFT;
++    uint64_t pages = (bytes > b->ram_size ? b->ram_size : bytes) / GUEST_PAGE;
+     __atomic_store_n(&b->target, (uint32_t)pages, __ATOMIC_RELEASE);
+ }
+ 
+-uint64_t hv_virtio_balloon_actual(const HvVirtioBalloon *b) {
++uint64_t hv_virtio_balloon_held(const HvVirtioBalloon *b) {
+     if (!b) return 0;
+-    uint32_t actual;
+-    memcpy(&actual, b->vio.config + CFG_ACTUAL, 4);
+-    return (uint64_t)actual << PFN_SHIFT;
++    uint64_t given = __atomic_load_n(&b->given_back, __ATOMIC_RELAXED), taken = __atomic_load_n(&b->taken_back, __ATOMIC_RELAXED);
++    return given > taken ? (given - taken) * HOST_PAGE : 0;
+ }
+ 
+ void hv_virtio_balloon_poll(HvVirtioBalloon *b) {
+-    if (!b || !(b->vio.status & 4)) return; /* the driver is not running yet: it reads num_pages when it starts */
+-    uint32_t target = __atomic_load_n(&b->target, __ATOMIC_ACQUIRE);
+-    if (target == b->applied) return;
+-    b->applied = target;
+-    memcpy(b->vio.config + CFG_NUM_PAGES, &target, 4);
+-    fprintf(stderr, "hengevm: balloon: asking the guest for %u MB\n", target >> (20 - PFN_SHIFT));
++    if (!b) return;
++    if (!(b->vio.status & 4)) { /* no driver, or a guest that starts again: it has all its memory */
++        if (!b->vio.status && b->inflated_pfns) {
++            b->given_back = b->taken_back = b->inflated_pfns = b->deflated_pfns = 0;
++            b->pending = b->unit = 0;
++            put_num_pages(b, 0);
++        }
++        return;
++    }
++    uint32_t want = __atomic_load_n(&b->target, __ATOMIC_ACQUIRE), held = held_pages(b);
++    if (want == held) return;
++    struct timespec ts;
++    if (b->pending && want == b->applied) {
++        /* Short of memory the driver gives up without a word: ask once more after a while. */
++        clock_gettime(CLOCK_MONOTONIC, &ts);
++        if (ts.tv_sec < b->asked_at + 15) return;
++    } else {
++        fprintf(stderr, "hengevm: balloon: asking the guest for %llu MB (it has given %llu MB)\n",
++                (unsigned long long)(want * GUEST_PAGE >> 20), (unsigned long long)(held * GUEST_PAGE >> 20));
++    }
++    clock_gettime(CLOCK_MONOTONIC, &ts);
++    b->asked_at = ts.tv_sec;
++    b->applied = want;
++    b->pending = 1;
++    uint32_t unit = b->unit ? (uint32_t)b->unit : 1;
++    if (want > held && unit == 1 && held >= 3 * (want - held)) want = held + held / 3 + 1;
++    put_num_pages(b, want > held ? held * 4 + (want - held) * unit : held * 4 - (held - want) * unit);
+     hv_virtio_config_changed(&b->vio);
+ }
+ 
+@@ -211,13 +272,12 @@ int hv_virtio_balloon_load(HvVirtioBalloon *b, HvStateReader *r, int dry_run) {
+         r->err = 1;
+         return -1;
+     }
++    (void)applied;
+     if (dry_run) return 0;
+ 
+     HvStateReader vr = *r;
+     vr.pos = vio_pos;
+     if (hv_virtio_load(&b->vio, &vr, 0) != 0) return -1;
+-    __atomic_store_n(&b->target, target, __ATOMIC_RELEASE);
+-    b->applied = applied;
+     b->inflated_pfns = inflated_pfns;
+     b->deflated_pfns = deflated_pfns;
+     b->given_back = given_back;
+@@ -226,5 +286,10 @@ int hv_virtio_balloon_load(HvVirtioBalloon *b, HvStateReader *r, int dry_run) {
+     b->out_of_ram = out_of_ram;
+     b->failed = failed;
+     b->told_pattern = told_pattern;
++    /* What was asked for is over: the phone's memory is another now, and an older engine counted otherwise. */
++    (void)target;
++    b->applied = held_pages(b), b->pending = 0, b->unit = 0;
++    memcpy(&b->num_pages, b->vio.config + CFG_NUM_PAGES, 4);
++    __atomic_store_n(&b->target, b->applied, __ATOMIC_RELEASE);
+     return 0;
+ }
+diff --git a/devices/virtio_balloon.h b/devices/virtio_balloon.h
+index e747d95..fee98f1 100644
+--- a/devices/virtio_balloon.h
++++ b/devices/virtio_balloon.h
+@@ -10,26 +10,31 @@
+    number of pages; the guest's kernel takes that many from its own free memory (dropping caches if it must)
+    and says which; their host pages go back to the OS. Guest RAM is real memory on the phone, outside Henge's
+    footprint, so this is the one way to get it back from a running Mac when iOS runs short.
+-   Pages are 4 KB in the protocol (num_pages, actual and the page numbers), 16 KB on the host: a host page is
++   Page numbers are 4 KB ones, the host's pages 16 KB: a host page is
+    given back once all four of its quarters are in the balloon. */
+ typedef struct HvVirtioBalloon {
+     HvVirtio vio;
+     uint8_t *ram;
+     uint64_t ram_pa, ram_size;
+     int ram_fd;                  /* the file under guest RAM (holes are punched in it), or -1: madvise */
+-    uint32_t target;             /* 4 KB pages wanted, set from any thread; applied under the device lock */
+-    uint32_t applied;            /* the target the guest was last told */
++    uint32_t target;             /* 16 KB pages of the guest wanted, set from any thread; applied under the device lock */
++    uint32_t applied;            /* the target last asked for */
+     /* Counters (16 KB host pages unless said otherwise) */
+     uint64_t inflated_pfns, deflated_pfns, given_back, taken_back, partial, out_of_ram, failed;
+     int told_pattern;
++    uint64_t told_held;
++    uint32_t num_pages;          /* as in the config: see virtio_balloon.c for how macOS takes it */
++    int unit;                    /* num_pages for one 16 KB page more: 1 or 4, 0 before the first list */
++    int pending;                 /* asked, no list yet */
++    int64_t asked_at;            /* s */
+ } HvVirtioBalloon;
+ 
+ /* ram_fd: the guest RAM's file, or -1 for anonymous memory. */
+ HvVirtioBalloon *hv_virtio_balloon_create(HvMachine *m, HvPcie *bus, uint8_t *ram, uint64_t ram_pa, uint64_t ram_size, int ram_fd);
+ /* Any thread: how many bytes the guest should hand over (0 = all back). */
+ void hv_virtio_balloon_set_target(HvVirtioBalloon *b, uint64_t bytes);
+-/* Bytes the guest says it has handed over (its "actual"). */
+-uint64_t hv_virtio_balloon_actual(const HvVirtioBalloon *b);
++/* Bytes the guest has handed over and not taken again, counted here. */
++uint64_t hv_virtio_balloon_held(const HvVirtioBalloon *b);
+ /* Device lock held (the machine tick): tells the guest about a new target. */
+ void hv_virtio_balloon_poll(HvVirtioBalloon *b);
+ /* Snapshot save/load (returns 0 on success, -1 on error). */
+diff --git a/devices/vmapple.c b/devices/vmapple.c
+index 8563161..e774dc6 100644
+--- a/devices/vmapple.c
++++ b/devices/vmapple.c
+@@ -311,7 +311,9 @@ int hv_vmapple_create(HvVmapple *b, HvMachine *m, HvCpu *cpu, uint64_t ram_size,
+         }
+         if (b->ram == MAP_FAILED) fprintf(stderr, "hengevm: guest RAM file %s failed: %s; using anonymous memory\n", ram_file, strerror(errno));
+         else {
+-            fprintf(stderr, "hengevm: guest RAM (%llu MB) is backed by a file\n", (unsigned long long)(ram_size >> 20));
++            fprintf(stderr, "hengevm: guest RAM (%llu MB) is %s\n", (unsigned long long)(ram_size >> 20),
++                    strcmp(ram_file, "memfd") ? "a file in storage" : "in memory (what does not fit goes to swap)");
++            if (getenv("HV_RAM_NOTE")) fprintf(stderr, "hayate: guest RAM: %s\n", getenv("HV_RAM_NOTE")); /* the app's reason */
+             if (!getenv("HV_RAM_NO_PREFAULT")) {
+                 struct PrefaultArgs *a = malloc(sizeof *a);
+                 a->ram = b->ram, a->size = ram_size;
+diff --git a/host/main.c b/host/main.c
+index 964cd16..0ddce74 100644
+--- a/host/main.c
++++ b/host/main.c
+@@ -601,7 +601,7 @@ static void *input_thread(void *unused) {
+             if (!bd || !bd->balloon) fprintf(stderr, "hengevm: no balloon (set HV_BALLOON)\n");
+             else {
+                 hv_virtio_balloon_set_target(bd->balloon, (uint64_t)atoll(line + 8) << 20);
+-                fprintf(stderr, "hengevm: balloon: the guest has handed over %llu MB\n", (unsigned long long)(hv_virtio_balloon_actual(bd->balloon) >> 20));
++                fprintf(stderr, "hengevm: balloon: the guest has handed over %llu MB\n", (unsigned long long)(hv_virtio_balloon_held(bd->balloon) >> 20));
+             }
+         }
+         else if (!strncmp(line, "knob ", 5)) {
+diff --git a/ios/Henge/Native/henge-vm.c b/ios/Henge/Native/henge-vm.c
+index a889266..28303a4 100644
+--- a/ios/Henge/Native/henge-vm.c
++++ b/ios/Henge/Native/henge-vm.c
+@@ -119,7 +119,7 @@ long henge_vm_balloon(long target_mb) {
+     HvVmapple *b = state == 1 ? hv_vm_board() : NULL;
+     if (!b || !b->balloon) return -1;
+     if (target_mb >= 0) hv_virtio_balloon_set_target(b->balloon, (uint64_t)target_mb << 20);
+-    return (long)(hv_virtio_balloon_actual(b->balloon) >> 20);
++    return (long)(hv_virtio_balloon_held(b->balloon) >> 20);
+ }
+ 
+ uint64_t henge_vm_blocks(void) { return state ? hv_vm_machine()->stats.blocks : 0; }
 diff --git a/tests/jit_programs.S b/tests/jit_programs.S
 index 15056be..30d4e7f 100644
 --- a/tests/jit_programs.S
@@ -790,6 +1270,89 @@ index 15056be..30d4e7f 100644
  // Guest x18, x28 and SP live in the HvCpu, so every use of them is renamed.
  PROGRAM stolen
      add x18, x28, x1
+diff --git a/tests/test_devices.c b/tests/test_devices.c
+index 0bd3299..af1b3fb 100644
+--- a/tests/test_devices.c
++++ b/tests/test_devices.c
+@@ -496,7 +496,7 @@ static void test_virtio_balloon(void) {
+     rd8(bar + 0x1000); /* clear the ISR */
+     hv_virtio_balloon_set_target(b, 1 << 20);
+     hv_virtio_balloon_poll(b);
+-    check("num_pages in 4 KB pages", rd32(bar + 0x2000), 256);
++    check("num_pages in the guest's 16 KB pages", rd32(bar + 0x2000), 64);
+     check("config change in the ISR", rd8(bar + 0x1000) & 2, 2);
+     /* three 16 KB pages of 0x5a: the first and third listed whole, the second missing a quarter */
+     memset(ram(pages), 0x5a, 3 * 0x4000);
+@@ -522,10 +522,25 @@ static void test_virtio_balloon(void) {
+     wr16(bar + 0x3000, 0);
+     check("one number per 16 KB page: both given back", b->given_back, 4);
+     check("...and read zero", rd8(pages + 0x10000) | rd8(pages + 0xc000), 0);
++    check("held: what was given", hv_virtio_balloon_held(b), 4 * 0x4000);
++    /* macOS lists all it was asked for in one element: 1,300 pages of 16 KB are 5,200 numbers */
++    enum { MANY = 1300 };
++    static uint32_t many[60 << 8];
++    uint64_t far = VMAPPLE_MEM + 0x4000000, before = b->given_back;
++    memset(ram(far), 0x33, (size_t)(MANY + 1) * 0x4000);
++    for (uint32_t i = 0; i < MANY * 4; i++) many[i] = (uint32_t)(far >> 12) + i;
++    put_pfns(list, many, MANY * 4);
++    put_desc(inq, 2, list, MANY * 16, 0, 0);
++    offer(inq, 2);
++    wr16(bar + 0x3000, 0);
++    check("a long list: every page given back", b->given_back - before, MANY);
++    check("...and num_pages is now the driver's count of 4 KB pages", rd32(bar + 0x2000), (4 + MANY) * 4);
++    check("...the last one reads zero", rd32(far + (uint64_t)MANY * 0x4000 - 4), 0);
++    check("...the one after it is kept", rd8(far + (uint64_t)MANY * 0x4000), 0x33);
+     /* the driver says how much it holds */
+     wr32(bar + 0x2000 + 4, 256);
+-    check("actual read back", hv_virtio_balloon_actual(b), 1 << 20);
+-    check("num_pages stays the host's", (wr32(bar + 0x2000, 7), rd32(bar + 0x2000)), 256);
++    check("actual read back", rd32(bar + 0x2000 + 4), 256);
++    check("num_pages stays the host's", (wr32(bar + 0x2000, 7), rd32(bar + 0x2000)), (4 + MANY) * 4);
+     /* deflate the first page */
+     put_pfns(list, pfn, 4);
+     put_desc(deq, 0, list, 16, 0, 0);
+@@ -534,6 +549,41 @@ static void test_virtio_balloon(void) {
+     check("deflate element used", used_idx(deq), 1);
+     check("deflated page taken back", b->taken_back, 1);
+     check("page numbers outside RAM ignored", b->out_of_ram, 0);
++    /* As macOS's driver counts: 4 KB pages held, but (num_pages - count) pages of 16 KB taken or given back at a time. */
++    uint8_t status = b->vio.status;
++    b->vio.status = 0;
++    hv_virtio_balloon_poll(b);
++    check("a guest that starts again has all its memory", hv_virtio_balloon_held(b) + rd32(bar + 0x2000), 0);
++    b->vio.status = status;
++    uint32_t count = 0, next = (uint32_t)(far >> 12);
++    static const uint32_t want_mb[] = {1, 28, 60, 61, 30, 0, 24};
++    for (int k = 0, in = 3, de = 1; k < 7; k++) {
++        hv_virtio_balloon_set_target(b, (uint64_t)want_mb[k] << 20);
++        hv_virtio_balloon_poll(b);
++        for (int round = 0; round < 3; round++) { /* the handler runs again after every list, and the machine's tick */
++            hv_virtio_balloon_poll(b);
++            uint32_t n = rd32(bar + 0x2000), d = n > count ? n - count : count - n;
++            if (n == count) break;
++            if (n < count && d > count / 4) { check("the driver has what it is to give back", d, count / 4); break; }
++            if (n < count) next -= d * 4;
++            for (uint32_t i = 0; i < d * 4; i++) many[i] = next + i;
++            if (n > count) next += d * 4;
++            put_pfns(list, many, (int)d * 4);
++            put_desc(n > count ? inq : deq, n > count ? in : de, list, d * 16, 0, 0);
++            if (n > count) {
++                uint32_t had = count / 4;
++                offer(inq, in++), wr16(bar + 0x3000, 0), count += d * 4;
++                if (had >= count - n) { /* it looks at the num_pages it had read once more */
++                    check("a step so small that the driver undoes it", 0, 1);
++                    break;
++                }
++            }
++            else offer(deq, de++), wr16(bar + 0x3000 + 4, 1), count -= d * 4;
++        }
++        check("the guest gives what was asked", (uint64_t)count << 12 >> 20, want_mb[k]);
++        check("...and the driver finds nothing more to do", rd32(bar + 0x2000), count);
++    }
++    check("the driver takes 16 KB pages: seen from its first list", b->unit, 1);
+     /* anonymous RAM (the phone's): pages are marked reusable */
+     HvVirtioBalloon *a = hv_virtio_balloon_create(&m, board.pcie, board.ram, VMAPPLE_MEM, RAM_SIZE, -1);
+     int aslot = (int)find_slot(0x1af4, 0x1045, 1);
 diff --git a/tests/test_jit.c b/tests/test_jit.c
 index ec5e324..76b2094 100644
 --- a/tests/test_jit.c

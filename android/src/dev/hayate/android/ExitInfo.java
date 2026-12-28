@@ -47,7 +47,7 @@ final class ExitInfo {
         try {
             for (String l : new String(Files.readAllBytes(new File(c.getFilesDir(), ENDS).toPath()), StandardCharsets.UTF_8).split("\n")) {
                 int k = l.indexOf(' ');
-                if (k > 0 && Math.abs(Long.parseLong(l.substring(0, k)) - at) < 4000) why = l.substring(k + 1);
+                if (why == null && k > 0 && Math.abs(Long.parseLong(l.substring(0, k)) - at) < 4000) why = l.substring(k + 1);
             }
         } catch (IOException | NumberFormatException ignored) {
         }
@@ -80,7 +80,9 @@ final class ExitInfo {
         List<ApplicationExitInfo> l = vmExits(c, 1);
         if (l.isEmpty() || l.get(0).getTimestamp() < since) return false;
         ApplicationExitInfo e = l.get(0);
+        String d = e.getDescription();
         return e.getReason() == ApplicationExitInfo.REASON_LOW_MEMORY
+            || d != null && d.contains("MemoryLimiter") // Android 17's limit for one app
             || e.getReason() == ApplicationExitInfo.REASON_SIGNALED && e.getStatus() == 9 && marked(c, e.getTimestamp()) == null;
     }
 

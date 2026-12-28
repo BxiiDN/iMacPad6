@@ -763,7 +763,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private void goHome(boolean end) {
         startActivity(new Intent(this, HomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         if (end) {
-            if (stoppedFor != null) ExitInfo.mark(this, "back to Home; the Mac was off already (" + stoppedFor + ")");
+            ExitInfo.mark(this, "back to Home; the Mac was off already" + (stoppedFor != null ? " (" + stoppedFor + ")" : ""));
             finishAndRemoveTask();
             stopService(new Intent(this, MacService.class)); /* else Android starts it again, in a process with no Mac */
             android.os.Process.killProcess(android.os.Process.myPid());
