@@ -852,6 +852,27 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             }
 
             @Override
+            public void wifi() {
+                try {
+                    startActivity(new Intent(android.provider.Settings.Panel.ACTION_WIFI));
+                } catch (android.content.ActivityNotFoundException e) {
+                    startActivity(new Intent(android.provider.Settings.ACTION_WIFI_SETTINGS));
+                }
+            }
+
+            @Override
+            public void appleAccount() {
+                Ui.dialog(MainActivity.this, getString(R.string.menu_apple_account),
+                    getString(R.string.apple_account_message, getString(R.string.menu_type_copied)),
+                    getString(R.string.apple_account_copy), Ui.ACCENT, () -> {
+                        getSystemService(android.content.ClipboardManager.class)
+                            .setPrimaryClip(android.content.ClipData.newPlainText("iMacPad6", "https://www.icloud.com"));
+                        android.widget.Toast.makeText(MainActivity.this, R.string.ipad_copied, android.widget.Toast.LENGTH_SHORT).show();
+                    },
+                    getString(R.string.dialog_cancel));
+            }
+
+            @Override
             public void suspend() {
                 MainActivity.this.suspend();
             }

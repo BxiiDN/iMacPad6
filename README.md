@@ -6,7 +6,7 @@ macOS Apple silicon di **Xiaomi Pad 6** (`pipa`, Snapdragon 870, Adreno 650). Ha
 
 > **Ini versi modifikasi** dari [Hamachi-emu](https://github.com/ushiushim0/Hamachi-emu) karya ushiushim0, diubah sejak 26 Desember 2026. Hampir seluruh kerja intinya milik proyek asli.
 
-> **Status: eksperimental.** Di satu Pad 6 asli (8 GB), macOS 13 menyala sampai desktop dan digambar GPU lewat Turnip, dengan 5 sampai 30 frame per detik menurut lognya. Prosesnya beberapa kali berakhir dengan sinyal 9 selagi Mac menyala; penyebabnya belum dipastikan. Versi 6 GB belum pernah dicoba.
+> **Status: eksperimental.** Di satu Pad 6 asli (8 GB), macOS 13 menyala sampai desktop dan digambar GPU lewat Turnip, dengan 1 sampai 28 frame per detik menurut lognya: saat memori sempit, gambar bisa tersendat lama. Sebelum 1.4.3 prosesnya beberapa kali dimatikan dari luar (sinyal 9); di satu sesi sekitar 20 menit dengan 1.4.3 itu tidak terjadi. Versi 6 GB belum pernah dicoba.
 
 ## Yang diubah untuk Pad 6
 
@@ -73,6 +73,12 @@ iPadOS tidak bisa dipasang sendiri seperti macOS, karena berkas iPadOS dari Appl
 - Butuh macOS 26.6 ke atas, disk Mac 96 GB atau lebih, dan sekitar 60 GB penyimpanan kosong (perkiraan). Halaman itu memeriksanya dan membuatkan Mac yang cocok.
 - Perintahnya tinggal disalin di halaman itu, lalu di dalam Mac pilih **Type copied text** pada menu kanan bawah.
 
+## Wi-Fi dan Apple Account
+
+Internet Mac adalah internet tablet: begitu tablet tersambung, Mac ikut tersambung lewat kabel jaringan virtual (**Ethernet** di System Settings > Network). Halaman Wi-Fi di dalam macOS kosong karena Mac virtual tidak punya kartu Wi-Fi. Baris **Wi-Fi** di menu **···** menampilkan sambungan tablet dan membuka pilihan Wi-Fi Android.
+
+Masuk ke Apple Account di System Settings atau App Store tidak bisa di Mac ini. Untuk Mac virtual, [Apple hanya mendukungnya](https://support.apple.com/en-au/120468) di atas komputer Mac, dengan macOS 15 atau lebih baru di keduanya, dan App Store tidak termasuk. Baris **Apple Account** di menu yang sama menyalin alamat iCloud.com untuk dibuka di Safari.
+
 ## Agar lebih ringan
 
 - **Pakai Suspend, jangan Shut Down.** Setiap kali menyala, macOS mengerjakan tugas latar beberapa menit.
@@ -109,4 +115,4 @@ GPL-3.0-or-later ([LICENSE](LICENSE)); komponen pihak ketiga di [THIRD_PARTY_NOT
 
 ---
 
-**English:** a modified version of Hamachi-emu (changed since 26 December 2026) for the Xiaomi Pad 6 only. On one real Pad 6 (8 GB), macOS 13 has reached its desktop, drawn by the GPU at 5 to 30 frames a second by its log; the process has ended with signal 9 several times, for a reason not yet confirmed. Build with `./build-all.sh`; GPL-3.0-or-later; not affiliated with Apple.
+**English:** a modified version of Hamachi-emu (changed since 26 December 2026) for the Xiaomi Pad 6 only. On one real Pad 6 (8 GB), macOS 13 has reached its desktop, drawn by the GPU at 1 to 28 frames a second by its log, slowest when memory is short; before 1.4.3 the process was killed from outside (signal 9) several times, and in one session of about 20 minutes with 1.4.3 it was not. Build with `./build-all.sh`; GPL-3.0-or-later; not affiliated with Apple.

@@ -32,6 +32,11 @@ final class SessionMenu {
         /** Types what was copied on the tablet, as keys (there is no shared clipboard). */
         void typeCopied();
 
+        /** Android's Wi-Fi panel: the Mac's internet is the tablet's. */
+        void wifi();
+
+        void appleAccount();
+
         void suspend();
 
         void shutDown();
@@ -125,6 +130,16 @@ final class SessionMenu {
         panel.addView(tiles2);
 
         if (running) {
+            LinearLayout net = Ui.card(a);
+            Ui.addRow(net, Ui.iconRow(a, R.drawable.ic_wifi, a.getString(R.string.menu_wifi), a.getString(netRes()), Ui.TEXT, true, v -> {
+                hide();
+                act.wifi();
+            }));
+            Ui.addRow(net, Ui.iconRow(a, R.drawable.ic_account, a.getString(R.string.menu_apple_account), null, Ui.TEXT, true, v -> {
+                hide();
+                act.appleAccount();
+            }));
+            panel.addView(net);
             Ui.spacer(panel, 12);
             LinearLayout rows = Ui.card(a);
             LinearLayout suspend = Ui.iconRow(a, R.drawable.ic_suspend, "", null, Ui.TEXT, false, v -> {
@@ -162,6 +177,15 @@ final class SessionMenu {
         root.addView(shade, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         shade.animate().alpha(1f).setDuration(100).start();
         if (running) tick(startedAt);
+    }
+
+    /** How the tablet, and so the Mac, is connected now. */
+    private int netRes() {
+        android.net.ConnectivityManager cm = a.getSystemService(android.net.ConnectivityManager.class);
+        android.net.NetworkCapabilities n = cm == null ? null : cm.getNetworkCapabilities(cm.getActiveNetwork());
+        if (n == null) return R.string.net_none;
+        if (!n.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)) return R.string.net_no_internet;
+        return n.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ? R.string.net_connected : R.string.net_other;
     }
 
     /** Whether the GPU draws the Mac, and with which driver: added once the engine's log is read. */

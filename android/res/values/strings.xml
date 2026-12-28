@@ -345,6 +345,14 @@
     <string name="ipad_copy">Copy</string>
     <string name="ipad_copied">Copied</string>
     <string name="ipad_typing_note">To run a command: copy it here, open Terminal in the Mac, then choose “%1$s” in the menu at the bottom right and press Return. Keep the Mac\'s keyboard on U.S. or ABC.</string>
+    <string name="menu_wifi">Wi-Fi</string>
+    <string name="menu_apple_account">Apple Account</string>
+    <string name="net_connected">Connected</string>
+    <string name="net_other">Connected, not by Wi-Fi</string>
+    <string name="net_no_internet">No internet</string>
+    <string name="net_none">Not connected</string>
+    <string name="apple_account_message">Signing in to an Apple Account in System Settings or the App Store does not work in this Mac. For virtual Macs, Apple supports it only on a Mac computer, with macOS 15 or later on both, and never for the App Store.\n\niCloud on the web does not need that. Copy its address, open Safari in the Mac, tap the address bar, and choose “%1$s” in this menu.</string>
+    <string name="apple_account_copy">Copy iCloud address</string>
     <string name="menu_type_copied">Type copied text</string>
     <string name="type_nothing">Nothing is copied</string>
     <string name="type_too_long">Too long to type (over %1$d characters)</string>

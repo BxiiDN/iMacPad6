@@ -6,6 +6,8 @@
     package="dev.hayate.android">
     <!-- Loopback + external GPU driver downloads (e.g. Mesa Turnip from GitHub Releases). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- says in the Mac's menu how it is connected -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Microphone capture forwarded to macOS via virtio-snd input stream (optional; falls back to silence). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- A running Mac's process stays in the foreground (MacService), not cached and killed first. -->

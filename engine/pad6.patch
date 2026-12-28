@@ -116,9 +116,18 @@ index de3983a..433bba6 100644
      const int *l = on_fast ? fast : slow;
      int k = on_fast ? nf : ns, j = affinity == 4 && !on_fast ? i - (nf < 2 ? nf : 2) : i;
 diff --git a/android/host/balloon_auto.c b/android/host/balloon_auto.c
-index f0f7eda..d5d4eb4 100644
+index f0f7eda..bc7ea25 100644
 --- a/android/host/balloon_auto.c
 +++ b/android/host/balloon_auto.c
+@@ -13,7 +13,7 @@
+    major faults, which it may read: HV_SHED_FAULTS of them a second, two seconds in a row, and a segment goes (0: never).
+ 
+    HV_BALLOON_LOW / HV_BALLOON_HIGH: the phone's MemAvailable (MB) under which the balloon grows and over
+-   which it shrinks. HV_BALLOON_KEEP: MB the guest keeps whatever happens. */
++   which it shrinks, once that has lasted HV_BALLOON_CALM seconds. HV_BALLOON_KEEP: MB the guest keeps whatever happens. */
+ #include "balloon_auto.h"
+ #include "dispatch.h"
+ 
 @@ -29,7 +29,7 @@
  static HvVirtioBalloon *balloon;
  static HvMachine *machine;
@@ -235,7 +244,7 @@ index f0f7eda..d5d4eb4 100644
  static uint64_t total_ram_bytes(void) {
      long pages = sysconf(_SC_PHYS_PAGES), psz = sysconf(_SC_PAGESIZE);
      return (pages > 0 && psz > 0) ? (uint64_t)pages * (uint64_t)psz : 0;
-@@ -85,9 +159,9 @@ static uint64_t default_keep_mb(uint64_t guest_bytes) {
+@@ -85,25 +159,33 @@ static uint64_t default_keep_mb(uint64_t guest_bytes) {
  
  static uint64_t default_low_mb(void) {
      uint64_t total = total_ram_bytes();
@@ -248,8 +257,11 @@ index f0f7eda..d5d4eb4 100644
  }
  
  static void *balloon_thread(void *arg) {
-@@ -97,13 +171,20 @@ static void *balloon_thread(void *arg) {
-     uint64_t dflt_high = dflt_low + 700;
+     (void)arg;
+     pthread_setname_np(pthread_self(), "hengevm.balloon");
+     uint64_t dflt_low = default_low_mb();
+-    uint64_t dflt_high = dflt_low + 700;
++    uint64_t dflt_high = dflt_low + 1300; /* 2.2 GB on the Pad 6 */
      uint64_t dflt_keep = default_keep_mb(ram_bytes);
      const uint64_t low = env_mb("HV_BALLOON_LOW", dflt_low), high = env_mb("HV_BALLOON_HIGH", dflt_high);
 -    const uint64_t keep = env_mb("HV_BALLOON_KEEP", dflt_keep), step = 128 * MB;
@@ -261,16 +273,18 @@ index f0f7eda..d5d4eb4 100644
      const char *sf = getenv("HV_SHED_FAULTS");
      const uint64_t shed_at = sf && *sf ? strtoull(sf, NULL, 10) : 8000;
      uint64_t faults = major_faults();
+-    int slow = 0, rest = 0;
 +    char split[160];
 +    tell_limits(1);
-     int slow = 0, rest = 0;
++    int slow = 0, rest = 0, calm = 0; /* calm: seconds on end with room to spare and little read back */
++    const int CALM = (int)(env_mb("HV_BALLOON_CALM", 60) / MB), CALM_STEP = CALM < 10 ? CALM : 10; /* s before the first step, and between two */
 +    /* Once a minute, and as soon as it falls: what a log needs to tell whether Android ended the app for memory (that leaves no line). */
 +    uint64_t told_faults = faults, told_avail = ~0ull;
 +    int since = 0;
      const int ahead_set = getenv("HV_AHEAD") != NULL, ahead = hv_knob[HV_K_AHEAD];
      fprintf(stderr, "hayate: balloon: automatic (grows under %llu MB free, shrinks over %llu MB; at most %llu MB)\n",
              (unsigned long long)(low / MB), (unsigned long long)(high / MB), (unsigned long long)(most / MB));
-@@ -123,27 +204,33 @@ static void *balloon_thread(void *arg) {
+@@ -123,27 +205,37 @@ static void *balloon_thread(void *arg) {
          }
          uint64_t avail = mem_available();
          if (!avail) continue;
@@ -288,6 +302,10 @@ index f0f7eda..d5d4eb4 100644
 +        uint64_t held = hv_virtio_balloon_held(balloon);
          pthread_mutex_lock(&mu);
 -        uint64_t boost = trim_boost_bytes;
++        /* Giving back is slow on purpose. Done a step a second as soon as 1.6 GB were free, macOS had all of it again in 17 s,
++           filled it, and the phone was short once more: three rounds in 20 min on a Pad 6 (2026-12-28), 800 to 3,300
++           pages a second read back after each, and 80 to 400 while the balloon stayed as it was. */
++        calm = avail > high && df < 500 ? calm + 1 : 0;
 +        if (trim_to > most) trim_to = most;
 +        if (avail > high) trim_to = 0;
 +        if (!target && held > step) target = held; /* a resumed Mac's */
@@ -305,7 +323,7 @@ index f0f7eda..d5d4eb4 100644
          }
 -        if (avail < low && want < most && actual + 64 * MB >= want) want = want + step < most ? want + step : most;
 -        else if (avail > high && want && !boost) want = want > step ? want - step : 0;
-+        else if (avail > high && want) want = want > step ? want - step : 0;
++        else if (want && calm >= CALM) want = want > step ? want - step : 0, calm = CALM - CALM_STEP;
          if (want != target) {
              target = want;
              pthread_mutex_unlock(&mu);
@@ -315,7 +333,7 @@ index f0f7eda..d5d4eb4 100644
              hv_virtio_balloon_set_target(balloon, target);
          } else {
              pthread_mutex_unlock(&mu);
-@@ -162,15 +249,11 @@ void hv_balloon_auto_trim(int level) {
+@@ -162,15 +254,11 @@ void hv_balloon_auto_trim(int level) {
      if (!bump) return;
      hv_machine_shed(machine);
      pthread_mutex_lock(&mu);
