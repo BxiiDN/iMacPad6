@@ -214,7 +214,7 @@ final class Machines {
         long avail = availableRamMb(c), swapFree = freeSwapMb();
         boolean room = c.getFilesDir().getUsableSpace() > ((long) ramMb + 1024) << 20;
         int swapKills = p.getInt("swapKills", 0);
-        String run = ramWay(onStorage && room, avail, swapFree, ramMb, swapKills);
+        String run = ramWay(onStorage && room, avail, swapFree, ramMb);
         p.edit().putString("ramRun", run).putLong("ramRunAt", now).remove("swapRun").remove("swapKilled").commit();
         Native.setEnv("HV_RAM_NOTE=" + run + ",free=" + avail + "MB,swap-free=" + swapFree + "MB,last=" + (last.isEmpty() ? "unknown" : last)
             + ",swap-killed=" + ago(now, swapKilled) + ",swap-kills=" + swapKills + ",file-killed=" + ago(now, fileKilled));
@@ -225,13 +225,14 @@ final class Machines {
     private static final int RAM_RULES = 2;
 
     /** Where the Mac's memory goes: "memory" and "swap" are the app's own memory, "file" a file in storage. */
-    static String ramWay(boolean fileOk, long avail, long swapFree, int ramMb, int swapKills) {
+    static String ramWay(boolean fileOk, long avail, long swapFree, int ramMb) {
         // With this much to spare, memory: file pages are written out and mapped again all the time, which is what makes it slow.
         if (!fileOk || avail >= ramMb + SPARE_RAM_MB) return "memory";
         // A file's pages count as Android's cache: it drops them for others and reads them back, 100,000 a minute on a Pad 6
         // with 2 GB free, and the Mac was ended from outside there each time. Its compressed swap, free, holds what does not
-        // fit instead. The file is for a tablet without that room, or once memory was ended twice in a row.
-        return avail >= ramMb && avail + swapFree / 2 >= ramMb + SPARE_RAM_MB && swapKills < 2 ? "swap" : "file";
+        // fit instead, and the engine moves what is cold there itself (ram_tidy.c), which it cannot do with a file's pages.
+        // So also after memory was ended: the file was no safer (3.7 GB available, 2026-12-31).
+        return avail >= MIN_FREE_MB && avail + swapFree / 2 >= ramMb + SPARE_RAM_MB ? "swap" : "file";
     }
 
     private static String ago(long now, long at) {
@@ -240,6 +241,9 @@ final class Machines {
 
     /** What the engine and the GPU take beside the Mac's memory (translated code up to 1.5 GB with its tables), with some left for Android. */
     private static final int SPARE_RAM_MB = 2560;
+
+    /** With less than this available, the Mac's start is faster than what is cold can be moved to swap. */
+    private static final int MIN_FREE_MB = 2048;
 
     private static long freeSwapMb() {
         try {

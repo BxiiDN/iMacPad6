@@ -71,7 +71,7 @@ final class ExitInfo {
             s.append('\n');
         }
         if (s.length() > 0 && !ActivityManager.isLowMemoryKillReportSupported())
-            s.append("(This Android does not say when it kills for memory: that is signal 9 here too.)\n");
+            s.append("(This Android does not say when it kills for memory: that is signal 9 here too. It may be the kernel's own killer, Simple LMK, which does not look at how much is free.)\n");
         return s.toString();
     }
 

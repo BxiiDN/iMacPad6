@@ -1,5 +1,5 @@
 diff --git a/android/Makefile b/android/Makefile
-index eba7aa1..9f3e192 100644
+index eba7aa1..17d2a40 100644
 --- a/android/Makefile
 +++ b/android/Makefile
 @@ -48,7 +48,7 @@ DEV = $(B)/devices/pvg_lite.o $(B)/devices/gicv3.o $(B)/devices/timer.o $(B)/dev
@@ -7,7 +7,7 @@ index eba7aa1..9f3e192 100644
        $(B)/host/state.o \
        $(B)/android/host/pvg_capture.o $(B)/android/host/vt_android.o $(B)/android/host/debug.o
 -VM = $(B)/host/vm.o $(B)/host/usb_host.o $(B)/android/host/audio_android.o $(B)/android/host/adpf.o $(B)/android/host/balloon_auto.o $(B)/android/host/diag.o
-+VM = $(B)/host/vm.o $(B)/host/usb_host.o $(B)/android/host/audio_android.o $(B)/android/host/adpf.o $(B)/android/host/balloon_auto.o $(B)/android/host/serial_setup.o $(B)/android/host/diag.o
++VM = $(B)/host/vm.o $(B)/host/usb_host.o $(B)/android/host/audio_android.o $(B)/android/host/adpf.o $(B)/android/host/balloon_auto.o $(B)/android/host/ram_tidy.o $(B)/android/host/serial_setup.o $(B)/android/host/diag.o
  # The guest's network: NET=1 (the default) is user-mode NAT through libslirp (host/net_slirp.c, as on
  # the Mac and iOS), built from android/third_party/libslirp with a small stand-in for the part of GLib
  # it uses (android/third_party/glib-shim), and the guest's DNS through Android's resolver
@@ -135,10 +135,10 @@ index de3983a..433bba6 100644
      const int *l = on_fast ? fast : slow;
      int k = on_fast ? nf : ns, j = affinity == 4 && !on_fast ? i - (nf < 2 ? nf : 2) : i;
 diff --git a/android/host/balloon_auto.c b/android/host/balloon_auto.c
-index f0f7eda..b368c00 100644
+index f0f7eda..bcb3ef3 100644
 --- a/android/host/balloon_auto.c
 +++ b/android/host/balloon_auto.c
-@@ -13,7 +13,7 @@
+@@ -13,9 +13,11 @@
     major faults, which it may read: HV_SHED_FAULTS of them a second, two seconds in a row, and a segment goes (0: never).
  
     HV_BALLOON_LOW / HV_BALLOON_HIGH: the phone's MemAvailable (MB) under which the balloon grows and over
@@ -146,8 +146,12 @@ index f0f7eda..b368c00 100644
 +   which it shrinks, once that has lasted HV_BALLOON_CALM seconds. HV_BALLOON_KEEP: MB the guest keeps whatever happens. */
  #include "balloon_auto.h"
  #include "dispatch.h"
++#include "ram_tidy.h"
++#include "translate.h"
  
-@@ -29,7 +29,7 @@
+ #include <pthread.h>
+ #include <stdio.h>
+@@ -29,7 +31,7 @@
  static HvVirtioBalloon *balloon;
  static HvMachine *machine;
  static uint64_t ram_bytes;
@@ -156,7 +160,7 @@ index f0f7eda..b368c00 100644
  static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
  
  static uint64_t env_mb(const char *name, uint64_t dflt) {
-@@ -37,21 +37,36 @@ static uint64_t env_mb(const char *name, uint64_t dflt) {
+@@ -37,21 +39,36 @@ static uint64_t env_mb(const char *name, uint64_t dflt) {
      return (v && *v ? (uint64_t)atoll(v) : dflt) * MB;
  }
  
@@ -197,7 +201,7 @@ index f0f7eda..b368c00 100644
  /* This process's major faults so far: pages read back from zram or a file. */
  static uint64_t major_faults(void) {
      char s[1024];
-@@ -65,6 +80,65 @@ static uint64_t major_faults(void) {
+@@ -65,6 +82,65 @@ static uint64_t major_faults(void) {
      return p ? strtoull(p + 1, NULL, 10) : 0;
  }
  
@@ -263,7 +267,7 @@ index f0f7eda..b368c00 100644
  static uint64_t total_ram_bytes(void) {
      long pages = sysconf(_SC_PHYS_PAGES), psz = sysconf(_SC_PAGESIZE);
      return (pages > 0 && psz > 0) ? (uint64_t)pages * (uint64_t)psz : 0;
-@@ -85,25 +159,34 @@ static uint64_t default_keep_mb(uint64_t guest_bytes) {
+@@ -85,25 +161,37 @@ static uint64_t default_keep_mb(uint64_t guest_bytes) {
  
  static uint64_t default_low_mb(void) {
      uint64_t total = total_ram_bytes();
@@ -278,8 +282,11 @@ index f0f7eda..b368c00 100644
  static void *balloon_thread(void *arg) {
      (void)arg;
      pthread_setname_np(pthread_self(), "hengevm.balloon");
++    /* Where the app cannot move the Mac's cold memory to swap by itself (ram_tidy.c), the guest has to give sooner: that
++       is all that keeps the kernel's search for memory short. 1.6 GB on the Pad 6. */
      uint64_t dflt_low = default_low_mb();
 -    uint64_t dflt_high = dflt_low + 700;
++    if (!hv_ram_tidy_on()) dflt_low = clamp_u64(total_ram_bytes() * 21 / 100 / MB, dflt_low, 1700);
 +    uint64_t dflt_high = dflt_low + 1300; /* 2.2 GB on the Pad 6 */
      uint64_t dflt_keep = default_keep_mb(ram_bytes);
      const uint64_t low = env_mb("HV_BALLOON_LOW", dflt_low), high = env_mb("HV_BALLOON_HIGH", dflt_high);
@@ -304,14 +311,15 @@ index f0f7eda..b368c00 100644
      const int ahead_set = getenv("HV_AHEAD") != NULL, ahead = hv_knob[HV_K_AHEAD];
      fprintf(stderr, "hayate: balloon: automatic (grows under %llu MB free, shrinks over %llu MB; at most %llu MB)\n",
              (unsigned long long)(low / MB), (unsigned long long)(high / MB), (unsigned long long)(most / MB));
-@@ -123,27 +206,46 @@ static void *balloon_thread(void *arg) {
+@@ -123,27 +211,47 @@ static void *balloon_thread(void *arg) {
          }
          uint64_t avail = mem_available();
          if (!avail) continue;
 +        if (++since >= 60 || (since >= 5 && avail + 512 * MB < told_avail && avail < high)) {
-+            fprintf(stderr, "hayate: memory: %llu MB free, swap %llu MB free; the app holds %llu MB%s; %llu pages read back in %d s\n",
++            fprintf(stderr, "hayate: memory: %llu MB free, swap %llu MB free; the app holds %llu MB%s; %llu pages read back in %d s; unused %llu MB, to be written %llu MB, %llu MB moved to swap by the app\n",
 +                    (unsigned long long)(avail / MB), (unsigned long long)(meminfo("SwapFree:") / MB), (unsigned long long)(resident() / MB),
-+                    parts(split, sizeof split), (unsigned long long)(f1 - told_faults), since);
++                    parts(split, sizeof split), (unsigned long long)(f1 - told_faults), since, (unsigned long long)(meminfo("MemFree:") / MB),
++                    (unsigned long long)(meminfo("Dirty:") / MB), (unsigned long long)hv_ram_tidy_moved_mb());
 +            tell_limits(0);
 +            since = 0, told_faults = f1, told_avail = avail;
 +        }
@@ -344,14 +352,14 @@ index f0f7eda..b368c00 100644
 +            if (left > 0) fprintf(stderr, "hayate: balloon: %llu MB free and no answer from macOS: the oldest of %d translated segments goes\n",
 +                                  (unsigned long long)(avail / MB), left + HV_SHED_KEEP);
 +            rest = 10;
-+        }
+         }
+-        if (avail < low && want < most && actual + 64 * MB >= want) want = want + step < most ? want + step : most;
+-        else if (avail > high && want && !boost) want = want > step ? want - step : 0;
 +        /* Up a step once the last one is here; down a step when there is room to spare. */
 +        if ((avail < low || want < trim_to) && want < most && held + step / 2 >= want) {
 +            uint64_t up = held / 3 + MB > step ? held / 3 + MB : step; /* the least macOS's driver takes well (virtio_balloon.c) */
 +            want = want + up < most ? want + up : most;
-         }
--        if (avail < low && want < most && actual + 64 * MB >= want) want = want + step < most ? want + step : most;
--        else if (avail > high && want && !boost) want = want > step ? want - step : 0;
++        }
 +        else if (want && calm >= CALM) want = want > step ? want - step : 0, calm = CALM - CALM_STEP;
          if (want != target) {
              target = want;
@@ -362,7 +370,7 @@ index f0f7eda..b368c00 100644
              hv_virtio_balloon_set_target(balloon, target);
          } else {
              pthread_mutex_unlock(&mu);
-@@ -162,15 +264,11 @@ void hv_balloon_auto_trim(int level) {
+@@ -162,15 +270,30 @@ void hv_balloon_auto_trim(int level) {
      if (!bump) return;
      hv_machine_shed(machine);
      pthread_mutex_lock(&mu);
@@ -379,9 +387,287 @@ index f0f7eda..b368c00 100644
 -    hv_virtio_balloon_set_target(balloon, target);
 +    fprintf(stderr, "hayate: balloon: Android trim level %d (%llu MB free): up to %llu MB from the guest\n",
 +            level, (unsigned long long)(avail / MB), (unsigned long long)(to / MB));
++}
++
++/* What there is to move: the guest's memory unless it is a file in storage (its pages are not swap's), the translated code,
++   which is mapped twice, and its tables. */
++static void tidy_ranges(void) {
++    const char *file = getenv("HV_RAM_FILE");
++    HvMachine *m = machine;
++    if (balloon->ram_fd < 0 || (file && !strcmp(file, "memfd"))) hv_ram_tidy_add(balloon->ram, NULL, balloon->ram_size);
++    hv_ram_tidy_add(m->jit.base, m->jit.rw_diff ? (uint8_t *)m->jit.base + m->jit.rw_diff : NULL, (uint64_t)m->jit.capacity * 4);
++    hv_ram_tidy_add(m->blocks, NULL, (uint64_t)m->max_blocks * sizeof *m->blocks);
++    hv_ram_tidy_add(m->slots, NULL, (uint64_t)m->max_slots * sizeof *m->slots);
++    hv_ram_tidy_add(m->slot_site, NULL, (uint64_t)m->max_slots * sizeof *m->slot_site);
++    hv_ram_tidy_add(m->slot_stub, NULL, (uint64_t)m->max_slots * sizeof *m->slot_stub);
++    hv_ram_tidy_add(m->slot_cond, NULL, (uint64_t)m->max_slots * sizeof *m->slot_cond);
++    hv_ram_tidy_add(m->slot_xa, NULL, (uint64_t)m->max_slots * sizeof *m->slot_xa);
++    hv_ram_tidy_add(m->slot_xpa, NULL, (uint64_t)m->max_slots * sizeof *m->slot_xpa);
++    hv_ram_tidy_add(m->xnext, NULL, (uint64_t)m->max_slots * sizeof *m->xnext);
++    if (m->slot_target) hv_ram_tidy_add(m->slot_target, NULL, (uint64_t)m->max_slots * sizeof *m->slot_target);
++    if (m->cold_sites) hv_ram_tidy_add(m->cold_sites, NULL, (uint64_t)m->max_cold_sites * sizeof *m->cold_sites);
  }
  
  void hv_balloon_auto_start(HvVirtioBalloon *b, uint64_t guest_ram, HvMachine *m) {
+@@ -180,6 +303,8 @@ void hv_balloon_auto_start(HvVirtioBalloon *b, uint64_t guest_ram, HvMachine *m)
+     balloon = b;
+     machine = m;
+     ram_bytes = guest_ram;
++    tidy_ranges();
++    hv_ram_tidy_start();
+     pthread_t t;
+     if (pthread_create(&t, NULL, balloon_thread, NULL) == 0) pthread_detach(t);
+ }
+diff --git a/android/host/ram_tidy.c b/android/host/ram_tidy.c
+new file mode 100644
+index 0000000..5ab5a41
+--- /dev/null
++++ b/android/host/ram_tidy.c
+@@ -0,0 +1,222 @@
++/* The Mac's cold memory goes to compressed swap (zram) before the kernel has to look for memory (HV_TIDY, 0: off).
++
++   Some kernels have a killer of their own, "Simple LMK" (the custom ones for the Pad 6 among them). It does not ask how much
++   is free or whether swap is: as soon as the kernel's own search for memory has trouble finding pages, it ends the largest
++   apps, the one on the screen too. On a Pad 6 it ended the Mac at 3.7 GB and at 0.9 GB available, with all 7 GB of swap
++   unused (2026-12-31). So the search must not have to be hard: what the Mac has not touched for a while is moved
++   from here, a megabyte at a time, while there still is room.
++
++   How: the pipa kernels' /proc/self/reclaim takes "address bytes" and moves those pages of this process out; from Linux 5.4
++   on madvise(MADV_PAGEOUT) does. The page comes back by itself when it is touched. Nothing tells which pages are cold, so
++   it is found out: a chunk is moved, and if more than half of it is back at the next look it is left alone, each time longer.
++   A page that is mapped twice only goes once it is moved out of both mappings.
++
++   HV_TIDY_LOW / HV_TIDY_HIGH: MB of the tablet's MemAvailable under which it starts and at which it stops. */
++#ifndef _GNU_SOURCE
++#define _GNU_SOURCE
++#endif
++#include "ram_tidy.h"
++
++#include <errno.h>
++#include <fcntl.h>
++#include <pthread.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/mman.h>
++#include <time.h>
++#include <unistd.h>
++
++#define MB (1ull << 20)
++#define CHUNK MB
++#define MOST_RANGES 24
++#ifndef MADV_PAGEOUT
++#define MADV_PAGEOUT 21
++#endif
++
++typedef struct {
++    uint8_t moved;  /* since the last look */
++    uint8_t rest;   /* looks to leave it alone */
++    uint8_t again;  /* the last such rest */
++} Chunk;
++typedef struct {
++    uint8_t *base, *twin;
++    uint64_t bytes;
++    Chunk *chunk;
++} Range;
++
++static Range range[MOST_RANGES];
++static int nranges;
++static int reclaim_fd = -1, pagemap_fd = -1, on;
++static uint64_t moved; /* bytes */
++static size_t pg = 4096;
++
++static uint64_t env_mb(const char *name, uint64_t dflt) {
++    const char *v = getenv(name);
++    return (v && *v ? (uint64_t)atoll(v) : dflt) * MB;
++}
++
++/* MemTotal, MemAvailable and SwapFree in bytes */
++static void meminfo(uint64_t out[3]) {
++    static const char *const name[3] = {"MemTotal:", "MemAvailable:", "SwapFree:"};
++    char line[128];
++    out[0] = out[1] = out[2] = 0;
++    FILE *f = fopen("/proc/meminfo", "r");
++    if (!f) return;
++    while (fgets(line, sizeof line, f))
++        for (int i = 0; i < 3; i++)
++            if (!strncmp(line, name[i], strlen(name[i]))) out[i] = strtoull(line + strlen(name[i]), NULL, 10) << 10;
++    fclose(f);
++}
++
++static int push(uint8_t *at, uint64_t bytes) {
++    if (reclaim_fd < 0) return madvise(at, bytes, MADV_PAGEOUT);
++    char s[64];
++    int n = snprintf(s, sizeof s, "%llu %llu", (unsigned long long)(uintptr_t)at, (unsigned long long)bytes);
++    return pwrite(reclaim_fd, s, (size_t)n, 0) == n ? 0 : -1;
++}
++
++/* How many of the pages are mapped now, or -1 */
++static int present(const uint8_t *at, uint64_t bytes) {
++    static uint64_t e[CHUNK / 4096];
++    size_t n = bytes / pg, got = 0;
++    ssize_t r = pread(pagemap_fd, e, n * 8, (off_t)((uintptr_t)at / pg * 8));
++    if (r != (ssize_t)(n * 8)) return -1;
++    for (size_t i = 0; i < n; i++) got += e[i] >> 63;
++    return (int)got;
++}
++
++/* One chunk: the bytes moved */
++static uint64_t look(Range *r, uint64_t i, int hard) {
++    Chunk *c = &r->chunk[i];
++    uint64_t off = i * CHUNK, len = r->bytes - off < CHUNK ? r->bytes - off : CHUNK;
++    int all = (int)(len / pg), a = present(r->base + off, len), b = r->twin ? present(r->twin + off, len) : 0;
++    int now = a > b ? a : b;
++    if (now * 8 < all) return 0; /* nothing there, or only what is in use */
++    if (c->rest) {
++        c->rest--;
++        return 0;
++    }
++    if (c->moved && now * 2 > all && !hard) {
++        c->again = c->again ? (c->again < 24 ? c->again * 2 : 48) : 2;
++        c->rest = c->again, c->moved = 0;
++        return 0;
++    }
++    if (c->moved) c->again = 0;
++    if (push(r->base + off, len) != 0 || (r->twin && push(r->twin + off, len) != 0)) return 0;
++    c->moved = 1;
++    int left = present(r->base + off, len);
++    return left >= 0 && left < now ? (uint64_t)(now - left) * pg : 0;
++}
++
++static void *tidy_thread(void *arg) {
++    (void)arg;
++    pthread_setname_np(pthread_self(), "hengevm.tidy");
++    uint64_t m[3];
++    meminfo(m);
++    /* 8 GB: from 2.6 GB available on, up to 3 GB. The kernel's search starts far lower, but the Mac's start takes 200 MB a second. */
++    const uint64_t low = env_mb("HV_TIDY_LOW", m[0] / MB * 34 / 100), high = env_mb("HV_TIDY_HIGH", m[0] / MB * 34 / 100 + 400);
++    const uint64_t swap_keep = env_mb("HV_TIDY_SWAP_KEEP", 768);
++    int r = 0, runs = 0;
++    uint64_t i = 0, pass = 0, told = 0;
++    for (;;) {
++        meminfo(m);
++        if (m[1] >= (runs ? high : low) || m[2] < swap_keep || !m[1]) {
++            if (runs && moved - told >= 256 * MB) {
++                told = moved;
++                fprintf(stderr, "hayate: tidy: %llu MB free, swap %llu MB free: enough; %llu MB moved to swap so far\n",
++                        (unsigned long long)(m[1] / MB), (unsigned long long)(m[2] / MB), (unsigned long long)(moved / MB));
++            }
++            runs = 0;
++            usleep(250000);
++            continue;
++        }
++        runs = 1;
++        /* The shorter it is, the faster: up to 80, 160 or 320 MB a second (macOS's start takes 200). */
++        const int hard = m[1] < low / 3;
++        uint64_t want = (m[1] < low * 6 / 10 ? 32 : m[1] < low * 8 / 10 ? 16 : 8) * MB, got = 0;
++        int looked = 0, whole = 0;
++        while (got < want && looked < 1024) {
++            if (i * CHUNK >= range[r].bytes) {
++                i = 0;
++                if (++r == nranges) {
++                    r = 0, whole = 1;
++                    break;
++                }
++            }
++            uint64_t g = look(&range[r], i++, hard);
++            got += g, looked++;
++            if (g) sched_yield();
++        }
++        pass += got;
++        __atomic_fetch_add(&moved, got, __ATOMIC_RELAXED);
++        if (whole) {
++            /* Once round. What is left is in use: moving it again would only cost time. */
++            const int little = pass < 64 * MB;
++            pass = 0;
++            usleep(little ? 5000000 : 1000000);
++        } else usleep(got ? 100000 : 20000);
++    }
++    return NULL;
++}
++
++void hv_ram_tidy_add(void *base, void *twin, uint64_t bytes) {
++    pg = (size_t)sysconf(_SC_PAGESIZE);
++    uintptr_t a = ((uintptr_t)base + pg - 1) & ~(uintptr_t)(pg - 1), e = ((uintptr_t)base + bytes) & ~(uintptr_t)(pg - 1);
++    if (on || !base || e <= a || nranges == MOST_RANGES) return;
++    Range *r = &range[nranges];
++    r->base = (uint8_t *)a, r->twin = twin ? (uint8_t *)twin + (a - (uintptr_t)base) : NULL, r->bytes = e - a;
++    r->chunk = calloc((r->bytes + CHUNK - 1) / CHUNK, sizeof *r->chunk);
++    if (r->chunk) nranges++;
++}
++
++/* Does it work here? 64 pages of our own are moved and read again. */
++static int try_it(void) {
++    const size_t n = 64 * pg;
++    uint8_t *p = mmap(NULL, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
++    if (p == MAP_FAILED) return 0;
++    for (size_t i = 0; i < n; i++) p[i] = (uint8_t)(i >> 12 ^ i);
++    int ok = push(p, n) == 0, err = errno, left = ok ? present(p, n) : -1;
++    for (size_t i = 0; i < n && ok; i++)
++        if (p[i] != (uint8_t)(i >> 12 ^ i)) ok = 0, left = -2;
++    munmap(p, n);
++    if (!ok) fprintf(stderr, "hayate: tidy: this kernel does not let an app move its own memory to swap (%s)\n", left == -2 ? "read back wrong" : strerror(err));
++    else if (left * 2 > 64) fprintf(stderr, "hayate: tidy: the kernel moved only %d of 64 pages to swap: not used\n", 64 - left), ok = 0;
++    return ok && left >= 0;
++}
++
++int hv_ram_tidy_start(void) {
++    const char *v = getenv("HV_TIDY");
++    if (on || !nranges || (v && !strcmp(v, "0"))) return on;
++    pg = (size_t)sysconf(_SC_PAGESIZE);
++    if (pg != 4096) return 0;
++    pagemap_fd = open("/proc/self/pagemap", O_RDONLY | O_CLOEXEC);
++    if (pagemap_fd < 0) {
++        fprintf(stderr, "hayate: tidy: /proc/self/pagemap: %s\n", strerror(errno));
++        return 0;
++    }
++    reclaim_fd = open("/proc/self/reclaim", O_WRONLY | O_CLOEXEC);
++    int err = errno, ok = try_it();
++    if (!ok && reclaim_fd >= 0) {
++        close(reclaim_fd);
++        reclaim_fd = -1;
++        ok = try_it();
++    }
++    uint64_t m[3], sum = 0;
++    meminfo(m);
++    for (int i = 0; i < nranges; i++) sum += range[i].bytes;
++    fprintf(stderr, "hayate: tidy: %s (/proc/self/reclaim: %s); %llu MB to look after, swap %llu MB free\n", ok ? "on" : "off",
++            reclaim_fd >= 0 ? "yes" : strerror(err), (unsigned long long)(sum / MB), (unsigned long long)(m[2] / MB));
++    pthread_t t;
++    if (ok && pthread_create(&t, NULL, tidy_thread, NULL) == 0) pthread_detach(t), on = 1;
++    if (!on) close(pagemap_fd);
++    return on;
++}
++
++uint64_t hv_ram_tidy_moved_mb(void) {
++    return __atomic_load_n(&moved, __ATOMIC_RELAXED) / MB;
++}
++
++int hv_ram_tidy_on(void) {
++    return on;
++}
+diff --git a/android/host/ram_tidy.h b/android/host/ram_tidy.h
+new file mode 100644
+index 0000000..dc9453c
+--- /dev/null
++++ b/android/host/ram_tidy.h
+@@ -0,0 +1,16 @@
++/* The Mac's cold memory goes to compressed swap in small steps, by the app itself (ram_tidy.c). */
++#ifndef HENGE_ANDROID_RAM_TIDY_H
++#define HENGE_ANDROID_RAM_TIDY_H
++
++#include <stddef.h>
++#include <stdint.h>
++
++/* Memory to look through, before the start. `twin`: the same memory mapped a second time, or NULL. */
++void hv_ram_tidy_add(void *base, void *twin, uint64_t bytes);
++/* Starts the thread once, if this Android lets an app do it. 1: it runs. */
++int hv_ram_tidy_start(void);
++/* MB moved so far, and whether it runs at all. */
++uint64_t hv_ram_tidy_moved_mb(void);
++int hv_ram_tidy_on(void);
++
++#endif
 diff --git a/android/host/serial_setup.c b/android/host/serial_setup.c
 new file mode 100644
 index 0000000..49b8405
@@ -1920,4 +2206,107 @@ index 0000000..5ac04fe
 +    CHECK(!EVENTS);
 +    printf(bad ? "test_pvg_vblank: failed\n" : "test_pvg_vblank: ok\n");
 +    return bad;
++}
+diff --git a/tests/test_ram_tidy.c b/tests/test_ram_tidy.c
+new file mode 100644
+index 0000000..7b17b5f
+--- /dev/null
++++ b/tests/test_ram_tidy.c
+@@ -0,0 +1,97 @@
++/* The app moving cold memory out by itself (android/host/ram_tidy.c), with madvise(MADV_PAGEOUT) on a mapped file, which
++   needs no swap here. Newer kernels' madvise leaves pages that are mapped twice where they are (/proc/self/reclaim does not),
++   so the file is mapped once and looked at with pread. Run in a directory on a disk: test_ram_tidy FILE
++     cc -O2 -Iandroid/host tests/test_ram_tidy.c -lpthread -o test_ram_tidy */
++#include "../android/host/ram_tidy.c"
++
++#define SIZE (96 * MB)
++#define HOT (8 * MB)
++static uint64_t *a;
++static int file, stop, bad;
++static uint64_t hot_rounds;
++
++static uint64_t seen(uint64_t i) {
++    uint64_t v = 0;
++    return pread(file, &v, 8, (off_t)(i * 8)) == 8 ? v : 0;
++}
++
++static uint64_t value(uint64_t i, uint64_t gen) { return (i * 0x9e3779b97f4a7c15ull) ^ gen; }
++
++/* The first HOT bytes are used all the time, the rest a page now and then: written in memory, read as a file. */
++static void *hot(void *arg) {
++    (void)arg;
++    const uint64_t n = HOT / 8;
++    for (uint64_t gen = 1; !__atomic_load_n(&stop, __ATOMIC_RELAXED); gen++, hot_rounds++) {
++        for (uint64_t i = 0; i < n; i += 128) __atomic_store_n(&a[i], value(i, gen), __ATOMIC_SEQ_CST);
++        for (uint64_t i = 0; i < n; i += 128)
++            if (seen(i) != value(i, gen)) bad++;
++    }
++    return NULL;
++}
++static void *cold(void *arg) {
++    uint64_t x = 88172645463325252ull + (uintptr_t)arg * 7919, lane = (uintptr_t)arg;
++    const uint64_t first = HOT / 4096, pages = SIZE / 4096 - first;
++    while (!__atomic_load_n(&stop, __ATOMIC_RELAXED)) {
++        x ^= x << 13, x ^= x >> 7, x ^= x << 17;
++        uint64_t p = first + x % pages, i = p * 512 + lane; /* its own word of the page: add one, and see it in the file */
++        uint64_t v = __atomic_add_fetch(&a[i], 1, __ATOMIC_SEQ_CST);
++        if (seen(i) != v) bad++;
++        if (a[p * 512 + 511] != value(p, 7)) bad++;
++        usleep(200);
++    }
++    return NULL;
++}
++static int check(int ok, const char *what) {
++    printf("%s  %s\n", ok ? "ok  " : "FAIL", what);
++    return !ok;
++}
++int main(int argc, char **argv) {
++    const char *path = argc > 1 ? argv[1] : "tidy.bin";
++    int fd = file = open(path, O_RDWR | O_CREAT | O_TRUNC, 0600), fails = 0;
++    if (fd < 0 || ftruncate(fd, SIZE) != 0) return perror(path), 1;
++    unlink(path);
++    a = mmap(NULL, SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
++    if (a == MAP_FAILED) return perror("mmap"), 1;
++    for (uint64_t p = 0; p < SIZE / 4096; p++) a[p * 512 + 511] = value(p, 7);
++    fdatasync(fd);
++    /* Always short of memory, but not so short that it moves what is in use too */
++    uint64_t m[3];
++    char low[32];
++    meminfo(m);
++    snprintf(low, sizeof low, "%llu", (unsigned long long)(m[1] / MB * 2));
++    setenv("HV_TIDY_LOW", low, 1), setenv("HV_TIDY_HIGH", "9999999", 1), setenv("HV_TIDY_SWAP_KEEP", "0", 1);
++    pagemap_fd = open("/proc/self/pagemap", O_RDONLY | O_CLOEXEC);
++    hv_ram_tidy_add((uint8_t *)a + 100, NULL, SIZE - 200); /* not on a page boundary: only whole pages inside */
++    fails += check(nranges == 1 && range[0].base == (uint8_t *)a + 4096 && range[0].bytes == SIZE - 8192, "whole pages only");
++    fails += check(present((uint8_t *)a + 32 * MB, MB) == 256, "present before");
++    fails += check(look(&range[0], 32, 0) == MB, "a chunk goes");
++    fails += check(present(range[0].base + 32 * MB, MB) == 0, "gone");
++    uint8_t in[256];
++    int still = 0;
++    if (mincore(range[0].base + 32 * MB, MB, in) != 0) still = 256;
++    for (int i = 0; i < 256; i++) still += in[i] & 1;
++    printf("      %d of 256 pages still in the file's cache\n", still);
++    fails += check(look(&range[0], 32, 0) == 0, "nothing to do again");
++    volatile uint64_t *p = (volatile uint64_t *)(range[0].base + 32 * MB);
++    for (int i = 0; i < 200; i++) (void)p[i * 512];
++    fails += check(look(&range[0], 32, 0) == 0 && range[0].chunk[32].rest == 2, "back at once: left alone for two looks");
++    look(&range[0], 32, 0), look(&range[0], 32, 0);
++    fails += check(look(&range[0], 32, 0) > 0, "then tried again");
++    pthread_t t[4];
++    pthread_create(&t[0], NULL, hot, NULL);
++    for (uintptr_t i = 1; i < 4; i++) pthread_create(&t[i], NULL, cold, (void *)i);
++    pthread_t tidy;
++    pthread_create(&tidy, NULL, tidy_thread, NULL);
++    int secs = argc > 2 ? atoi(argv[2]) : 15;
++    sleep((unsigned)secs);
++    stop = 1;
++    for (int i = 0; i < 4; i++) pthread_join(t[i], NULL);
++    int rests = 0;
++    for (uint64_t i = 0; i < HOT / CHUNK - 1; i++) rests += range[0].chunk[i].again > 0;
++    fails += check(rests >= 6, "what is in use is left alone");
++    fails += check(hv_ram_tidy_moved_mb() > 90, "the rest was moved");
++    for (uint64_t q = 0; q < SIZE / 4096; q++) if (a[q * 512 + 511] != value(q, 7)) bad++;
++    fails += check(bad == 0, "every byte as written");
++    printf("%llu MB moved in %d s, %llu rounds of the hot part, %d chunks resting, %d wrong\n", (unsigned long long)hv_ram_tidy_moved_mb(), secs, (unsigned long long)hot_rounds, rests, bad);
++    return fails != 0;
 +}

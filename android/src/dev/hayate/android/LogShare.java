@@ -108,6 +108,7 @@ final class LogShare {
         s.append("Tablet: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append(" (").append(Build.DEVICE).append(")\n");
         if (Build.VERSION.SDK_INT >= 31) s.append("Chip: ").append(Build.SOC_MANUFACTURER).append(' ').append(Build.SOC_MODEL).append('\n');
         s.append("Android ").append(Build.VERSION.RELEASE).append(" (SDK ").append(Build.VERSION.SDK_INT).append(")\n");
+        s.append("System: ").append(Build.DISPLAY).append(", kernel ").append(System.getProperty("os.version")).append('\n'); // some kernels have a memory killer of their own
         s.append("CPU cores: ").append(Runtime.getRuntime().availableProcessors()).append('\n');
         s.append("Memory: ").append(mi.totalMem >> 20).append(" MB, ").append(mi.availMem >> 20).append(" MB free\n");
         s.append("Free storage: ").append(c.getFilesDir().getUsableSpace() >> 20).append(" MB\n");
