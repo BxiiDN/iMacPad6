@@ -218,6 +218,8 @@ final class MacSetup {
         + "for k in LastPreLoginTasksPerformedBuild LastSeenBuddyBuildVersion; do echo \"<key>$k</key><string>$X</string>\"; done\n"
         + "echo '<key>MiniBuddyLaunchReason</key><integer>0</integer><key>MiniBuddyShouldLaunchToResumeSetup</key><false/><key>SkipExpressSettingsUpdating</key><true/><key>SkipFirstLoginOptimization</key><true/></dict></plist>'; } >\"$P/com.apple.SetupAssistant.plist\"\n"
         + "for g in \"$P\" \"$D/Library/Preferences\"; do pl \"$g/.GlobalPreferences.plist\" AppleLanguages -json \"[\\\"$G\\\"]\"; pl \"$g/.GlobalPreferences.plist\" AppleLocale -string \"$C\"; done\n"
+        // From macOS 14 on, a tap beside a window hides them all, and the page that explains it comes too late here: Finder then says it "is not open anymore".
+        + "pl \"$P/com.apple.WindowManager.plist\" EnableStandardClickToShowDesktop -bool false\n"
         + "chown -R \"$U:staff\" \"$H\" && chmod 700 \"$H\" || return 1\n"
         + "[ -e \"/var/db/timezone/zoneinfo/$Z\" ] && ln -sfn \"/var/db/timezone/zoneinfo/$Z\" /etc/localtime\n"
         + "if [ -n \"$K\" ]; then (umask 077; printf \"$K\" >\"$D/private/etc/kcpassword\") && pl \"$D/Library/Preferences/com.apple.loginwindow.plist\" autoLoginUser -string \"$U\"; fi\n"

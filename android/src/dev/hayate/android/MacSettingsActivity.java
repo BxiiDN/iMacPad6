@@ -148,10 +148,8 @@ public final class MacSettingsActivity extends Activity {
         LinearLayout input = Ui.card(this);
         int touchIdx = mac.touch == Machines.TOUCH_NATIVE ? 1 : mac.touch == Machines.TOUCH_TRACKPAD ? 2 : 0;
         final LinearLayout[] trackpadRowRef = new LinearLayout[1];
-        final View[] reverseRowRef = new View[1];
         Runnable updateInputEnabled = () -> {
             if (trackpadRowRef[0] != null) setRowEnabled(trackpadRowRef[0], mac.touch == Machines.TOUCH_TRACKPAD);
-            if (reverseRowRef[0] != null) setRowEnabled(reverseRowRef[0], mac.touch != Machines.TOUCH_NATIVE);
         };
         Ui.choiceRow(input, getString(R.string.settings_touch_mode),
             new String[] {getString(R.string.touch_direct), getString(R.string.touch_native), getString(R.string.touch_trackpad)},
@@ -166,7 +164,6 @@ public final class MacSettingsActivity extends Activity {
                 save();
             });
         Switch reverse = Ui.toggleRow(input, getString(R.string.settings_reverse_scroll), null, mac.reverseScroll);
-        reverseRowRef[0] = (View) reverse.getParent();
         reverse.setOnCheckedChangeListener((b, on) -> {
             mac.reverseScroll = on;
             save();

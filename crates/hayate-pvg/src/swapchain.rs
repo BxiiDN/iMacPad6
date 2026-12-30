@@ -864,6 +864,7 @@ impl SwapchainPresenter {
         Ok(())
     }
 
+    /// False: the frame did not reach the window (no image free in time, or its size changed): to be tried again.
     pub(crate) fn present(
         &mut self,
         window: usize,
@@ -871,9 +872,9 @@ impl SwapchainPresenter {
         src_w: u32,
         src_h: u32,
         cursor: Option<(&Cursor, i32, i32, i32)>,
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
         if window == 0 || src_w == 0 || src_h == 0 {
-            return Ok(());
+            return Ok(true);
         }
         self.ensure_swapchain(window, src_w, src_h)?;
         self.upload_cursor(cursor)?;
@@ -914,7 +915,7 @@ impl SwapchainPresenter {
                     self.ensure_swapchain(window, src_w, src_h)?;
                     continue;
                 }
-                Err(vk::Result::TIMEOUT) => return Ok(()),
+                Err(vk::Result::TIMEOUT) => return Ok(false),
                 Err(e) => return Err(format!("acquire_next_image: {e}")),
             }
         }
@@ -1280,13 +1281,15 @@ impl SwapchainPresenter {
         if let Some(pres_res) = pres_res {
             match pres_res {
                 Ok(false) => {}
-                Ok(true) | Err(vk::Result::ERROR_OUT_OF_DATE_KHR) => {
+                Ok(true) => self.need_recreate = true,
+                Err(vk::Result::ERROR_OUT_OF_DATE_KHR) => {
                     self.need_recreate = true;
+                    return Ok(false);
                 }
                 Err(e) => return Err(format!("queue_present: {e}")),
             }
         }
-        Ok(())
+        Ok(true)
     }
 }
 

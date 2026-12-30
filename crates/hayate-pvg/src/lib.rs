@@ -33,7 +33,7 @@ use metal2vulkan_runtime::{BlitCommandEncoder, Device, DeviceOptions, ShaderCach
 use objects::Objects;
 use replay::Replay;
 use screen::{Screen, Window};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::Arc;
 use std::thread;
@@ -43,8 +43,8 @@ pub struct Replayer {
     work: Sender<Job>,
     gpu_frames: Arc<AtomicU64>,
     window: Window,
-    /// A redraw for the pointer is queued and not yet done: further moves add nothing.
-    redraw_queued: Arc<AtomicBool>,
+    /// The display thread's frame: the pointer's moves go there directly, past the queued work.
+    display: Arc<screen::Display>,
     /// The worker, joined by `hv_pvg_metal_destroy`.
     thread: Option<thread::JoinHandle<()>>,
 }
@@ -74,7 +74,6 @@ struct Worker {
     replay: Replay,
     screen: Screen,
     gpu_frames: Arc<AtomicU64>,
-    redraw_queued: Arc<AtomicBool>,
 }
 
 /// What a command not yet given back waits for.
@@ -144,7 +143,6 @@ impl Worker {
                     let _ = done.send(());
                 }
                 Job::Show => {
-                    self.redraw_queued.store(false, Ordering::Relaxed);
                     self.screen.show(&self.lite);
                 }
             }
@@ -847,13 +845,14 @@ pub extern "C" fn hv_pvg_metal_create(lite: *mut HvPvgLite) -> *mut Replayer {
     }
     let window = Window::default();
     window.init_swapchain(replay.objects.device().clone(), replay.queue());
-    let redraw_queued = Arc::new(AtomicBool::new(false));
+    let screen = Screen::new(window.clone());
+    let display = screen.display.clone();
     let worker =
-        Worker { waiter: wtx, pending: Default::default(), lite: Lite(lite), replay, screen: Screen::new(window.clone()), gpu_frames: gpu_frames.clone(), redraw_queued: redraw_queued.clone() };
+        Worker { waiter: wtx, pending: Default::default(), lite: Lite(lite), replay, screen, gpu_frames: gpu_frames.clone() };
     let Ok(thread) = thread::Builder::new().name("hengevm.pvg".into()).spawn(move || worker.run(rx)) else {
         return std::ptr::null_mut();
     };
-    Box::into_raw(Box::new(Replayer { work: tx, gpu_frames, window, redraw_queued, thread: Some(thread) }))
+    Box::into_raw(Box::new(Replayer { work: tx, gpu_frames, window, display, thread: Some(thread) }))
 }
 
 /// `hv_pvg_metal_destroy` (Henge 0.3, when a Mac stops): the worker takes what is queued, ends as the
@@ -974,9 +973,7 @@ pub unsafe extern "C" fn hv_pvg_metal_unmap(m: *mut Replayer, mapping: u32) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn hv_pvg_metal_cursor_moved(m: *mut Replayer) {
     if let Some(r) = unsafe { m.as_ref() } {
-        if !r.redraw_queued.swap(true, Ordering::Relaxed) {
-            let _ = r.work.send(Job::Show);
-        }
+        r.display.again();
     }
 }
 

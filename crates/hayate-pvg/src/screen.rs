@@ -219,7 +219,7 @@ pub struct Screen {
     shots: u32,
     shot_frame: u64,
     /// The display thread's frame, and the frame number last handed to it.
-    display: Arc<Display>,
+    pub(crate) display: Arc<Display>,
     published: u64,
     /// HV_PVG_FRAME_LOG: signatures of the last frames shown, to catch an older frame shown again.
     sigs: Option<std::collections::VecDeque<u64>>,
@@ -548,9 +548,21 @@ impl Default for Frame {
     }
 }
 
-struct Display {
+pub(crate) struct Display {
     frame: Mutex<Frame>,
     wake: std::sync::Condvar,
+}
+
+impl Display {
+    /// The last frame once more, with the pointer where the display page says it is by then. From any
+    /// thread: the pointer does not wait for the replay's work before it.
+    pub(crate) fn again(&self) {
+        let mut f = self.frame.lock().unwrap();
+        if f.lite.is_some() {
+            f.new = true;
+            self.wake.notify_one();
+        }
+    }
 }
 
 /// The display thread: the newest frame to the window whenever one is handed over, frames in between
@@ -577,7 +589,11 @@ fn display_thread(display: Arc<Display>, window: Window) {
             front.lite = f.lite;
         }
         if let Some(lite) = front.lite {
-            draw(&window, &front, &lite);
+            if !draw(&window, &front, &lite) {
+                // Not at once: the window's lock is free meanwhile, for a screen that goes away.
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                display.again();
+            }
         }
         // Not kept while idle: the frame buffer goes back to the conversion's pool.
         front.pixels = Arc::new(Vec::new());
@@ -595,15 +611,15 @@ impl Drop for Screen {
 /// Only what changed is written: nothing when the window already shows this frame with the pointer
 /// where it is now, and the pointer's old and new boxes alone when only the pointer changed (the
 /// window keeps the rest from its last buffer, `ANativeWindow_lock`'s dirty bounds). A whole frame
-/// is 7.6 MB of copying at 1456x1312 (`show` in the time line).
-fn draw(window: &Window, f: &Frame, lite: &Lite) {
+/// is 7.6 MB of copying at 1456x1312 (`show` in the time line). False: the window took nothing, try again.
+fn draw(window: &Window, f: &Frame, lite: &Lite) -> bool {
     let (w, h) = (f.width, f.height);
     if w == 0 || h == 0 {
-        return;
+        return true;
     }
     let mut state = window.0.lock().unwrap();
     if state.window == 0 {
-        return;
+        return true;
     }
     let win = state.window as *mut c_void;
     if state.size != (w, h) {
@@ -635,7 +651,7 @@ fn draw(window: &Window, f: &Frame, lite: &Lite) {
     });
     let now = Drawn { serial: f.serial, cursor: at };
     if state.drawn == Some(now) {
-        return;
+        return true;
     }
     if !state.swapchain_failed {
         let win_id = state.window;
@@ -643,10 +659,16 @@ fn draw(window: &Window, f: &Frame, lite: &Lite) {
             let t = Instant::now();
             let c_arg = cursor.zip(lite.pointer()).map(|(c, (px, py))| (c, px, py, f.cursor_scale));
             match sc.present(win_id, &f.pixels, w, h, c_arg) {
-                Ok(()) => {
+                Ok(true) => {
                     state.drawn = Some(now);
                     crate::objects::spent(&SHOW_NS, t);
-                    return;
+                    return true;
+                }
+                // The window had no image free in time: not shown, so it is not taken for drawn either (the
+                // pointer stayed where it was before until something else changed).
+                Ok(false) => {
+                    crate::objects::spent(&SHOW_NS, t);
+                    return false;
                 }
                 Err(e) => {
                     eprintln!("hengevm: pvg-vk: swapchain present failed ({e}); falling back to ANativeWindow_lock");
@@ -667,7 +689,7 @@ fn draw(window: &Window, f: &Frame, lite: &Lite) {
             // Off the frame before and now: nothing on the window changes.
             (None, None) => {
                 state.drawn = Some(now);
-                return;
+                return true;
             }
         },
         _ => whole,
@@ -675,7 +697,7 @@ fn draw(window: &Window, f: &Frame, lite: &Lite) {
     let mut buf = NativeWindowBuffer { width: 0, height: 0, stride: 0, format: 0, bits: std::ptr::null_mut(), reserved: [0; 6] };
     if unsafe { ANativeWindow_lock(win, &mut buf, &mut dirty) } != 0 || buf.bits.is_null() {
         state.drawn = None;
-        return;
+        return true;
     }
     let t = Instant::now();
     let (bw, bh) = ((buf.width as u32).min(w) as usize, (buf.height as u32).min(h) as usize);
@@ -711,8 +733,8 @@ fn draw(window: &Window, f: &Frame, lite: &Lite) {
     // A buffer smaller than the frame (a resize under way) showed only part of it: drawn whole again.
     state.drawn = (bw == w as usize && bh == h as usize).then_some(now);
     crate::objects::spent(&SHOW_NS, t);
+    true
 }
-
 
 fn crc32(data: &[u8], mut crc: u32) -> u32 {
     crc = !crc;

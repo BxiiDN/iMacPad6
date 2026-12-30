@@ -73,6 +73,20 @@ iPadOS tidak bisa dipasang sendiri seperti macOS, karena berkas iPadOS dari Appl
 - Butuh macOS 26.6 ke atas, disk Mac 96 GB atau lebih, dan sekitar 60 GB penyimpanan kosong (perkiraan). Halaman itu memeriksanya dan membuatkan Mac yang cocok.
 - Perintahnya tinggal disalin di halaman itu, lalu di dalam Mac pilih **Type copied text** pada menu kanan bawah.
 
+## Cara menyentuh
+
+Diganti lewat menu **···** saat Mac berjalan, atau di pengaturan Mac.
+
+| Mode | Satu jari | Tahan | Dua jari |
+|---|---|---|---|
+| **Direct pointer** | Ketuk = klik, geser = menarik | Klik kanan | Gulir |
+| **Native touch** | Ketuk = klik, geser = gulir | Lalu geser = menarik, lalu lepas = klik kanan | Gulir |
+| **Trackpad** | Menggerakkan kursor, ketuk = klik | Lalu geser = menarik | Gulir |
+
+Di semua mode, ketuk dengan dua jari untuk klik kanan dan tiga jari untuk keyboard. Native touch bekerja lewat kursor, karena macOS mengabaikan layar sentuh USB.
+
+Sejak macOS 14, mengetuk wallpaper menyembunyikan semua jendela. Untuk mematikannya: System Settings > Desktop & Dock > **Click wallpaper to reveal desktop** > **Only in Stage Manager**. Setup dari aplikasi mematikannya untuk akun baru.
+
 ## Wi-Fi dan Apple Account
 
 Internet Mac adalah internet tablet: begitu tablet tersambung, Mac ikut tersambung lewat kabel jaringan virtual (**Ethernet** di System Settings > Network). Halaman Wi-Fi di dalam macOS kosong karena Mac virtual tidak punya kartu Wi-Fi. Baris **Wi-Fi** di menu **···** menampilkan sambungan tablet dan membuka pilihan Wi-Fi Android.
