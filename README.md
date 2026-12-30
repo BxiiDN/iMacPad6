@@ -50,6 +50,12 @@ Menu **···** saat Mac berjalan menunjukkan apakah akselerasi GPU menyala, den
 
 Bila Mac berhenti sendiri, Home menampilkan alasan yang dicatat Android dan tombol **Share logs**.
 
+## Memori
+
+Saat memori tablet menipis, aplikasi meminta sebagian memori Mac kembali lewat *balloon*. macOS 15 dan yang lebih baru mengabaikan permintaan itu sampai 1.4.5, karena drivernya hanya mendengar perangkat yang memakai MSI-X. Di Pad 6 asli dengan macOS 27.2, Android menghentikan Mac pada 291 MB memori bebas. Sejak 1.4.6 balloon memakai MSI-X.
+
+Di tablet 8 GB, macOS 13 adalah pilihan yang paling ringan.
+
 ## Memperbesar disk Mac (eksperimental)
 
 Di pengaturan Mac, bagian Storage, saat Mac mati. Disk tidak bisa diperkecil lagi.

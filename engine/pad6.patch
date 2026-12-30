@@ -135,7 +135,7 @@ index de3983a..433bba6 100644
      const int *l = on_fast ? fast : slow;
      int k = on_fast ? nf : ns, j = affinity == 4 && !on_fast ? i - (nf < 2 ? nf : 2) : i;
 diff --git a/android/host/balloon_auto.c b/android/host/balloon_auto.c
-index f0f7eda..bc7ea25 100644
+index f0f7eda..b368c00 100644
 --- a/android/host/balloon_auto.c
 +++ b/android/host/balloon_auto.c
 @@ -13,7 +13,7 @@
@@ -263,7 +263,7 @@ index f0f7eda..bc7ea25 100644
  static uint64_t total_ram_bytes(void) {
      long pages = sysconf(_SC_PHYS_PAGES), psz = sysconf(_SC_PAGESIZE);
      return (pages > 0 && psz > 0) ? (uint64_t)pages * (uint64_t)psz : 0;
-@@ -85,25 +159,33 @@ static uint64_t default_keep_mb(uint64_t guest_bytes) {
+@@ -85,25 +159,34 @@ static uint64_t default_keep_mb(uint64_t guest_bytes) {
  
  static uint64_t default_low_mb(void) {
      uint64_t total = total_ram_bytes();
@@ -295,6 +295,7 @@ index f0f7eda..bc7ea25 100644
 -    int slow = 0, rest = 0;
 +    char split[160];
 +    tell_limits(1);
++    int unanswered = 0; /* seconds on end short of memory while macOS has not given what was asked */
 +    int slow = 0, rest = 0, calm = 0; /* calm: seconds on end with room to spare and little read back */
 +    const int CALM = (int)(env_mb("HV_BALLOON_CALM", 60) / MB), CALM_STEP = CALM < 10 ? CALM : 10; /* s before the first step, and between two */
 +    /* Once a minute, and as soon as it falls: what a log needs to tell whether Android ended the app for memory (that leaves no line). */
@@ -303,7 +304,7 @@ index f0f7eda..bc7ea25 100644
      const int ahead_set = getenv("HV_AHEAD") != NULL, ahead = hv_knob[HV_K_AHEAD];
      fprintf(stderr, "hayate: balloon: automatic (grows under %llu MB free, shrinks over %llu MB; at most %llu MB)\n",
              (unsigned long long)(low / MB), (unsigned long long)(high / MB), (unsigned long long)(most / MB));
-@@ -123,27 +205,37 @@ static void *balloon_thread(void *arg) {
+@@ -123,27 +206,46 @@ static void *balloon_thread(void *arg) {
          }
          uint64_t avail = mem_available();
          if (!avail) continue;
@@ -335,6 +336,15 @@ index f0f7eda..bc7ea25 100644
 -            if (urgent > most) urgent = most;
 -            if (urgent > want) want = urgent;
 -            if (avail > high) trim_boost_bytes = 0;
++        /* A guest that does not answer (macOS 27.2 until 1.4.6, 2026-12-30: 0 MB given, killed at 291 MB free): then the one
++           thing left to give is our own. */
++        unanswered = avail < low && want && held + step / 2 < want ? unanswered + 1 : 0;
++        if (unanswered >= 5 && !rest) {
++            int left = hv_machine_shed(machine);
++            if (left > 0) fprintf(stderr, "hayate: balloon: %llu MB free and no answer from macOS: the oldest of %d translated segments goes\n",
++                                  (unsigned long long)(avail / MB), left + HV_SHED_KEEP);
++            rest = 10;
++        }
 +        /* Up a step once the last one is here; down a step when there is room to spare. */
 +        if ((avail < low || want < trim_to) && want < most && held + step / 2 >= want) {
 +            uint64_t up = held / 3 + MB > step ? held / 3 + MB : step; /* the least macOS's driver takes well (virtio_balloon.c) */
@@ -352,7 +362,7 @@ index f0f7eda..bc7ea25 100644
              hv_virtio_balloon_set_target(balloon, target);
          } else {
              pthread_mutex_unlock(&mu);
-@@ -162,15 +254,11 @@ void hv_balloon_auto_trim(int level) {
+@@ -162,15 +264,11 @@ void hv_balloon_auto_trim(int level) {
      if (!bump) return;
      hv_machine_shed(machine);
      pthread_mutex_lock(&mu);
@@ -735,6 +745,171 @@ index 20af5ae..803bdc5 100644
              if (!e->ngrp) continue; /* no base to follow yet */
              /* Track ADD/SUB Xd, Xn, #imm (64-bit, non-flag-setting) when base Xn has an active group. */
              if ((insn & 0xbf800000u) == 0x91000000u) {
+diff --git a/devices/pcie.c b/devices/pcie.c
+index d436880..0e0cb15 100644
+--- a/devices/pcie.c
++++ b/devices/pcie.c
+@@ -68,13 +68,83 @@ void hv_pci_set_intx(HvPciDev *d, int level) {
+     update_line(p, line);
+ }
+ 
++/* ---- MSI-X ---- */
++
++#define MSIX_ENABLE 0x8000
++#define MSIX_MASK_ALL 0x4000
++#define MSIX_PBA 0x2000
++#define MSIX_BAR_SIZE 0x4000ull
++#define MSIX_TABLE(d) ((d)->config + HV_PCI_KEEP) /* 16 bytes a vector: address, data, control (bit 0: masked) */
++#define MSIX_PENDING(d) ((d)->config[HV_PCI_KEEP + 16 * HV_PCI_MSIX_MAX]) /* a bit a vector */
++
++void hv_pci_add_msix(HvPciDev *d, uint8_t cap, uint8_t next, int bar, int n) {
++    if (n < 1 || n > HV_PCI_MSIX_MAX) return;
++    hv_pci_add_bar(d, bar, MSIX_BAR_SIZE, 0);
++    uint8_t *c = d->config + cap;
++    c[0] = 0x11;
++    c[1] = next;
++    put16(c + 2, (uint16_t)(n - 1));
++    put32(c + 4, (uint32_t)bar);
++    put32(c + 8, MSIX_PBA | (uint32_t)bar);
++    d->wmask[cap + 3] = (MSIX_ENABLE | MSIX_MASK_ALL) >> 8;
++    d->msix_cap = cap, d->msix_bar = (uint8_t)bar, d->msix_n = (uint16_t)n;
++    for (int i = 0; i < n; i++) MSIX_TABLE(d)[16 * i + 12] = 1;
++}
++
++static uint16_t msix_control(const HvPciDev *d) {
++    return d->msix_cap && d->config[d->msix_cap] == 0x11 ? get16(d->config + d->msix_cap + 2) : 0;
++}
++
++int hv_pci_msix_on(const HvPciDev *d) { return (msix_control(d) & MSIX_ENABLE) != 0; }
++
++void hv_pci_msix_fire(HvPciDev *d, unsigned vector) {
++    HvPcie *p = d->bus;
++    if (!hv_pci_msix_on(d) || vector >= d->msix_n) return;
++    const uint8_t *e = MSIX_TABLE(d) + 16 * vector;
++    if (msix_control(d) & MSIX_MASK_ALL || e[12] & 1) {
++        MSIX_PENDING(d) |= (uint8_t)(1u << vector);
++        return;
++    }
++    MSIX_PENDING(d) &= (uint8_t)~(1u << vector);
++    uint64_t to = get32(e) | (uint64_t)get32(e + 4) << 32;
++    uint32_t intid = get32(e + 8);
++    if (p->msi_doorbell && to == p->msi_doorbell && intid >= (uint32_t)p->msi_base && intid < (uint32_t)(p->msi_base + p->msi_count)) {
++        hv_gicv3_pend(p->gic, (int)intid);
++        return;
++    }
++    static int said;
++    if (said++ < 4) fprintf(stderr, "hengevm: pci %d: message %u goes to %llx with %x, which is not the MSI frame\n", d->slot, vector,
++                            (unsigned long long)to, intid);
++}
++
++/* A mask went away: what waited goes now. */
++static void msix_flush(HvPciDev *d) {
++    for (unsigned i = 0; i < d->msix_n; i++)
++        if (MSIX_PENDING(d) >> i & 1) hv_pci_msix_fire(d, i);
++}
++
++static uint64_t msix_read(HvPciDev *d, uint64_t off, unsigned size) {
++    uint64_t v = 0;
++    if (size > 8) size = 8;
++    if (off == MSIX_PBA) v = MSIX_PENDING(d);
++    else if (off + size <= 16u * d->msix_n) memcpy(&v, MSIX_TABLE(d) + off, size);
++    return v;
++}
++
++static void msix_write(HvPciDev *d, uint64_t off, uint64_t v, unsigned size) {
++    if (size > 8) size = 8;
++    if (off + size > 16u * d->msix_n) return; /* the pending bits are ours */
++    memcpy(MSIX_TABLE(d) + off, &v, size);
++    msix_flush(d);
++}
++
+ static uint64_t ecam_read(void *opaque, uint64_t off, unsigned size) {
+     HvPcie *p = opaque;
+     uint32_t bus = (uint32_t)(off >> 20), slot = (off >> 15) & 31, fn = (off >> 12) & 7, reg = off & 0xfff;
+     HvPciDev *d = bus == 0 && fn == 0 ? p->dev[slot] : NULL;
+     if (!d) return size == 8 ? ~0ull : (1ull << (size * 8)) - 1;
+     uint64_t v = 0;
+-    memcpy(&v, d->config + reg, size > 4096 - reg ? 4096 - reg : size);
++    if (reg < HV_PCI_KEEP) memcpy(&v, d->config + reg, size > HV_PCI_KEEP - reg ? HV_PCI_KEEP - reg : size);
+     if (getenv("HV_PCI_LOG") && slot == (uint32_t)atoi(getenv("HV_PCI_LOG"))) /* debugging: one slot's config space */
+         fprintf(stderr, "pci %u: read %03x (%u) = %llx\n", slot, reg, size, (unsigned long long)v);
+     return v;
+@@ -94,6 +164,7 @@ static void ecam_write(void *opaque, uint64_t off, uint64_t v, unsigned size) {
+         int level = (get16(d->config + PCI_STATUS) & STATUS_INTX) != 0;
+         hv_pci_set_intx(d, level);
+     }
++    if (d->msix_cap && reg <= d->msix_cap + 3u && reg + size > d->msix_cap + 2u) msix_flush(d);
+ }
+ 
+ /* The MMIO window: find the BAR that claims the address. */
+@@ -119,6 +190,7 @@ static uint64_t window_read(void *opaque, uint64_t off, unsigned size) {
+     int bar;
+     uint64_t boff;
+     HvPciDev *d = bar_lookup(p, p->mmio_base + off, &bar, &boff);
++    if (d && d->msix_cap && bar == d->msix_bar) return msix_read(d, boff, size);
+     if (!d || !d->bar_read) return ~0ull;
+     return d->bar_read(d, bar, boff, size);
+ }
+@@ -128,7 +200,8 @@ static void window_write(void *opaque, uint64_t off, uint64_t v, unsigned size)
+     int bar;
+     uint64_t boff;
+     HvPciDev *d = bar_lookup(p, p->mmio_base + off, &bar, &boff);
+-    if (d && d->bar_write) d->bar_write(d, bar, boff, v, size);
++    if (d && d->msix_cap && bar == d->msix_bar) msix_write(d, boff, v, size);
++    else if (d && d->bar_write) d->bar_write(d, bar, boff, v, size);
+ }
+ 
+ int hv_pcie_attach(HvPcie *p, HvPciDev *d) {
+diff --git a/devices/pcie.h b/devices/pcie.h
+index af4ad12..dc6e7bf 100644
+--- a/devices/pcie.h
++++ b/devices/pcie.h
+@@ -7,8 +7,8 @@
+ #include "state_io.h"
+ 
+ /* A PCIe host bridge like QEMU's gpex, as vmapple uses it: ECAM config space,
+-   one MMIO window, legacy INTx on four SPIs (no MSI: vmapple has no ITS).
+-   Bus 0, function 0 only. */
++   one MMIO window, legacy INTx on four SPIs, and MSI-X for the devices that ask for it
++   (hv_pci_add_msix), through vmapple's MSI frame. Bus 0, function 0 only. */
+ #define HV_PCI_SLOTS 32
+ 
+ struct HvPcie;
+@@ -21,6 +21,9 @@ typedef struct HvPciDev {
+     uint64_t bar_size[6];     /* 0: no BAR; a 64-bit BAR's size sits in its low half */
+     uint8_t bar64[6];
+     int intx;                 /* current INTA level */
++    uint8_t msix_cap;         /* where its MSI-X capability is; 0: none */
++    uint8_t msix_bar;
++    uint16_t msix_n;
+     void *opaque;
+     uint64_t (*bar_read)(struct HvPciDev *d, int bar, uint64_t off, unsigned size);
+     void (*bar_write)(struct HvPciDev *d, int bar, uint64_t off, uint64_t v, unsigned size);
+@@ -34,6 +37,8 @@ typedef struct HvPcie {
+     HvPciDev *dev[HV_PCI_SLOTS];
+     HvPciDev bridge;
+     uint64_t mmio_base, mmio_size;
++    uint64_t msi_doorbell;    /* a message is a write of its INTID here; 0: no messages */
++    int msi_base, msi_count;  /* the INTIDs that may come */
+ } HvPcie;
+ 
+ HvPcie *hv_pcie_create(HvMachine *m, HvGic *gic, uint64_t ecam_pa, uint64_t ecam_size, uint64_t mmio_pa,
+@@ -45,6 +50,15 @@ void hv_pci_add_bar(HvPciDev *d, int bar, uint64_t size, int is64);
+ int hv_pcie_attach(HvPcie *p, HvPciDev *d); /* returns the slot, or -1 */
+ uint64_t hv_pci_bar_addr(HvPciDev *d, int bar);
+ void hv_pci_set_intx(HvPciDev *d, int level);
++/* MSI-X with n vectors (at most HV_PCI_MSIX_MAX): the capability at `cap`, table and pending bits in a BAR of their own.
++   What the guest wrote is kept in d->config above HV_PCI_KEEP, which it does not see, so that a saved state holds it
++   without another format; a state from before has no capability there, and the device goes on with INTx. */
++#define HV_PCI_MSIX_MAX 8
++#define HV_PCI_KEEP 0xf00
++#define HV_PCI_KEEP_DEV 0xfc0 /* 64 bytes for the device's own */
++void hv_pci_add_msix(HvPciDev *d, uint8_t cap, uint8_t next, int bar, int n);
++int hv_pci_msix_on(const HvPciDev *d);
++void hv_pci_msix_fire(HvPciDev *d, unsigned vector);
+ 
+ int hv_pci_dev_save(const HvPciDev *d, HvStateBuf *b);
+ int hv_pci_dev_load(HvPciDev *d, HvStateReader *r, int dry_run);
 diff --git a/devices/pvg_lite.c b/devices/pvg_lite.c
 index bb6e0ed..59341bf 100644
 --- a/devices/pvg_lite.c
@@ -862,8 +1037,127 @@ index 78f8774..760efb7 100644
  /* Completes doorbells rung since the last call. Device lock held. */
  void hv_pvg_lite_poll(HvPvgLite *p);
  /* The newest frame, BGRA, width * 4 bytes per row, if drawing has produced one. Returns 0 if so. */
+diff --git a/devices/virtio.c b/devices/virtio.c
+index ec67a3e..e07553f 100644
+--- a/devices/virtio.c
++++ b/devices/virtio.c
+@@ -16,6 +16,20 @@
+ #define DESC_F_WRITE 2
+ #define DESC_F_INDIRECT 4
+ 
++/* The vectors the driver chose: 0 the config's, 1 + q the queue's. Kept with the PCI config (pcie.h). */
++#define NO_VECTOR 0xffff
++static uint16_t get_vector(const HvVirtio *v, int i) {
++    uint16_t x;
++    if (!v->pci.msix_cap) return NO_VECTOR;
++    memcpy(&x, v->pci.config + HV_PCI_KEEP_DEV + 2 * i, 2);
++    return x;
++}
++static void set_vector(HvVirtio *v, int i, uint16_t x) {
++    if (!v->pci.msix_cap) return;
++    if (x >= v->pci.msix_n) x = NO_VECTOR;
++    memcpy(v->pci.config + HV_PCI_KEEP_DEV + 2 * i, &x, 2);
++}
++
+ static void add_cap(HvVirtio *v, uint8_t at, uint8_t next, uint8_t type, uint32_t off, uint32_t len) {
+     uint8_t *c = v->pci.config + at;
+     c[0] = 0x09;                    /* vendor-specific */
+@@ -38,6 +52,7 @@ static void reset(HvVirtio *v) {
+     v->isr = 0;
+     v->qsel = 0;
+     for (int i = 0; i < v->nq; i++) v->q[i] = (HvVirtq){.size = HV_VIRTQ_MAX_SIZE};
++    for (int i = 0; i <= v->nq; i++) set_vector(v, i, NO_VECTOR);
+     hv_pci_set_intx(&v->pci, 0);
+ }
+ 
+@@ -48,13 +63,13 @@ static uint64_t common_read(HvVirtio *v, uint64_t off) {
+     case 0x04: return v->dfsel < 2 ? (uint32_t)(v->features >> (32 * v->dfsel)) : 0;
+     case 0x08: return v->gfsel;
+     case 0x0c: return v->gfsel < 2 ? (uint32_t)(v->driver_features >> (32 * v->gfsel)) : 0;
+-    case 0x10: return 0xffff;                  /* config_msix_vector: no MSI-X */
++    case 0x10: return get_vector(v, 0);        /* config_msix_vector */
+     case 0x12: return v->nq;
+     case 0x14: return v->status;
+     case 0x15: return v->config_gen;
+     case 0x16: return v->qsel;
+     case 0x18: return q ? q->size : 0;
+-    case 0x1a: return 0xffff;
++    case 0x1a: return q ? get_vector(v, 1 + v->qsel) : NO_VECTOR;
+     case 0x1c: return q ? q->enabled : 0;
+     case 0x1e: return v->qsel;                 /* queue_notify_off = queue index */
+     case 0x20: return q ? (uint32_t)q->desc : 0;
+@@ -84,6 +99,8 @@ static void common_write(HvVirtio *v, uint64_t off, uint64_t val, unsigned size)
+             v->driver_features = (v->driver_features & ~mask) | (((uint64_t)(uint32_t)val << (32 * v->gfsel)) & v->features);
+         }
+         break;
++    case 0x10: set_vector(v, 0, (uint16_t)val); break;
++    case 0x1a: if (q) set_vector(v, 1 + v->qsel, (uint16_t)val); break;
+     case 0x14:
+         if ((uint8_t)val == 0) reset(v);
+         else v->status = (uint8_t)val;
+@@ -171,13 +188,36 @@ void hv_virtio_init(HvVirtio *v, HvMachine *m, int device_id, uint32_t class_cod
+     reset(v);
+ }
+ 
++void hv_virtio_add_msix(HvVirtio *v) {
++    v->pci.config[0x71] = 0x90; /* after the notify capability, the last one */
++    hv_pci_add_msix(&v->pci, 0x90, 0, 0, 1 + v->nq);
++    reset(v);
++}
++
++void hv_virtio_queue_interrupt(HvVirtio *v, int q) {
++    if (hv_pci_msix_on(&v->pci)) {
++        hv_pci_msix_fire(&v->pci, get_vector(v, 1 + q));
++        return;
++    }
++    v->isr |= 1;
++    hv_pci_set_intx(&v->pci, 1);
++}
++
+ void hv_virtio_interrupt(HvVirtio *v) {
++    if (hv_pci_msix_on(&v->pci)) {
++        for (int q = 0; q < v->nq; q++) hv_virtio_queue_interrupt(v, q);
++        return;
++    }
+     v->isr |= 1;
+     hv_pci_set_intx(&v->pci, 1);
+ }
+ 
+ void hv_virtio_config_changed(HvVirtio *v) {
+     v->config_gen++;
++    if (hv_pci_msix_on(&v->pci)) {
++        hv_pci_msix_fire(&v->pci, get_vector(v, 0));
++        return;
++    }
+     v->isr |= 2;
+     hv_pci_set_intx(&v->pci, 1);
+ }
+diff --git a/devices/virtio.h b/devices/virtio.h
+index a684aef..9ae1d3c 100644
+--- a/devices/virtio.h
++++ b/devices/virtio.h
+@@ -6,7 +6,7 @@
+ #include "pcie.h"
+ 
+ /* virtio 1.x over PCI (modern only, as vmapple sets disable-legacy), split
+-   virtqueues, INTx interrupts. Requests are handled synchronously when the
++   virtqueues, INTx interrupts (or MSI-X: hv_virtio_add_msix). Requests are handled synchronously when the
+    driver notifies. */
+ #define HV_VIRTQ_MAX 4
+ #define HV_VIRTQ_MAX_SIZE 1024
+@@ -56,6 +56,10 @@ void hv_virtio_init(HvVirtio *v, HvMachine *m, int device_id, uint32_t class_cod
+ int hv_virtq_pop(HvVirtio *v, int q, HvVirtqElem *e);
+ void hv_virtq_push(HvVirtio *v, int q, const HvVirtqElem *e, uint32_t written);
+ void hv_virtio_interrupt(HvVirtio *v);
++/* The same for a device with MSI-X, which has an interrupt for each queue. */
++void hv_virtio_queue_interrupt(HvVirtio *v, int q);
++/* After hv_virtio_init: MSI-X, a vector for the config and one for each queue. */
++void hv_virtio_add_msix(HvVirtio *v);
+ /* The device's config changed (a new value the driver should read): ISR bit 1 and a new generation. */
+ void hv_virtio_config_changed(HvVirtio *v);
+ 
 diff --git a/devices/virtio_balloon.c b/devices/virtio_balloon.c
-index 626baba..006ba54 100644
+index 626baba..533bdac 100644
 --- a/devices/virtio_balloon.c
 +++ b/devices/virtio_balloon.c
 @@ -6,6 +6,7 @@
@@ -1001,7 +1295,8 @@ index 626baba..006ba54 100644
 +        hv_virtq_push(v, q, &e, len); /* the driver counts by it */
          any = 1;
      }
-     if (any) hv_virtio_interrupt(v);
+-    if (any) hv_virtio_interrupt(v);
++    if (any) hv_virtio_queue_interrupt(v, q);
  }
  
  static void config_write(HvVirtio *v, uint32_t off, uint64_t val, unsigned size) {
@@ -1021,7 +1316,19 @@ index 626baba..006ba54 100644
  }
  
  HvVirtioBalloon *hv_virtio_balloon_create(HvMachine *m, HvPcie *bus, uint8_t *ram, uint64_t ram_pa, uint64_t ram_size, int ram_fd) {
-@@ -155,24 +196,44 @@ HvVirtioBalloon *hv_virtio_balloon_create(HvMachine *m, HvPcie *bus, uint8_t *ra
+@@ -144,6 +185,11 @@ HvVirtioBalloon *hv_virtio_balloon_create(HvMachine *m, HvPcie *bus, uint8_t *ra
+     const char *feat = getenv("HV_BALLOON_FEATURES");
+     uint64_t features = feat ? strtoull(feat, NULL, 16) : 0;
+     hv_virtio_init(v, m, 5, 0x058000, features & 2 ? 3 : 2, features);
++    /* From macOS 15 on (read from the kernels of 15.6.1, 26.6.2 and 27.3; 14.6.1 and before do not have it),
++       AppleVirtIOPCITransport::setConfigAction returns at once for a device that has no MSI: the driver starts, but is
++       never told that num_pages changed. So this device, the one that lives by it, has MSI-X. HV_BALLOON_MSIX=0: not. */
++    const char *msix = getenv("HV_BALLOON_MSIX");
++    if (!msix || strcmp(msix, "0")) hv_virtio_add_msix(v);
+     v->dev = b;
+     v->notify = notify;
+     v->config_write = config_write;
+@@ -155,24 +201,44 @@ HvVirtioBalloon *hv_virtio_balloon_create(HvMachine *m, HvPcie *bus, uint8_t *ra
  
  void hv_virtio_balloon_set_target(HvVirtioBalloon *b, uint64_t bytes) {
      if (!b) return;
@@ -1077,7 +1384,7 @@ index 626baba..006ba54 100644
      hv_virtio_config_changed(&b->vio);
  }
  
-@@ -211,13 +272,12 @@ int hv_virtio_balloon_load(HvVirtioBalloon *b, HvStateReader *r, int dry_run) {
+@@ -211,13 +277,12 @@ int hv_virtio_balloon_load(HvVirtioBalloon *b, HvStateReader *r, int dry_run) {
          r->err = 1;
          return -1;
      }
@@ -1092,7 +1399,7 @@ index 626baba..006ba54 100644
      b->inflated_pfns = inflated_pfns;
      b->deflated_pfns = deflated_pfns;
      b->given_back = given_back;
-@@ -226,5 +286,10 @@ int hv_virtio_balloon_load(HvVirtioBalloon *b, HvStateReader *r, int dry_run) {
+@@ -226,5 +291,10 @@ int hv_virtio_balloon_load(HvVirtioBalloon *b, HvStateReader *r, int dry_run) {
      b->out_of_ram = out_of_ram;
      b->failed = failed;
      b->told_pattern = told_pattern;
@@ -1145,7 +1452,7 @@ index e747d95..fee98f1 100644
  void hv_virtio_balloon_poll(HvVirtioBalloon *b);
  /* Snapshot save/load (returns 0 on success, -1 on error). */
 diff --git a/devices/vmapple.c b/devices/vmapple.c
-index 8563161..e774dc6 100644
+index 8563161..a68cfc0 100644
 --- a/devices/vmapple.c
 +++ b/devices/vmapple.c
 @@ -311,7 +311,9 @@ int hv_vmapple_create(HvVmapple *b, HvMachine *m, HvCpu *cpu, uint64_t ram_size,
@@ -1159,6 +1466,15 @@ index 8563161..e774dc6 100644
              if (!getenv("HV_RAM_NO_PREFAULT")) {
                  struct PrefaultArgs *a = malloc(sizeof *a);
                  a->ram = b->ram, a->size = ram_size;
+@@ -350,6 +352,8 @@ int hv_vmapple_create(HvVmapple *b, HvMachine *m, HvCpu *cpu, uint64_t ram_size,
+     b->cfg = hv_cfg_create(m, VMAPPLE_CONFIG, &p);
+     b->pcie = hv_pcie_create(m, b->gic, VMAPPLE_PCIE_ECAM, 0x10000000, VMAPPLE_PCIE_MMIO, 0x1fff0000,
+                              32 + VMAPPLE_IRQ_PCIE);
++    b->pcie->msi_doorbell = VMAPPLE_GIC_MSI + 0x40;
++    b->pcie->msi_base = VMAPPLE_MSI_BASE, b->pcie->msi_count = VMAPPLE_MSI_COUNT;
+     /* Same order as QEMU's documented command line: aux, root, then the NIC. */
+     if (aux) b->aux_blk = hv_virtio_blk_create(m, b->pcie, aux, HV_VBLK_AUX);
+     if (root) b->root_blk = hv_virtio_blk_create(m, b->pcie, root, HV_VBLK_ROOT);
 diff --git a/host/main.c b/host/main.c
 index 964cd16..0ddce74 100644
 --- a/host/main.c
@@ -1308,10 +1624,22 @@ index 15056be..30d4e7f 100644
  PROGRAM stolen
      add x18, x28, x1
 diff --git a/tests/test_devices.c b/tests/test_devices.c
-index 0bd3299..af1b3fb 100644
+index 0bd3299..9d2fd70 100644
 --- a/tests/test_devices.c
 +++ b/tests/test_devices.c
-@@ -496,7 +496,7 @@ static void test_virtio_balloon(void) {
+@@ -45,6 +45,11 @@ static uint8_t rd8(uint64_t pa) {
+     hv_phys_read(&m, pa, &v, 1);
+     return v;
+ }
++static uint16_t rd16(uint64_t pa) {
++    uint16_t v = 0;
++    hv_phys_read(&m, pa, &v, 2);
++    return v;
++}
+ static void wr32(uint64_t pa, uint32_t v) { hv_phys_write(&m, pa, &v, 4); }
+ static void wr16(uint64_t pa, uint16_t v) { hv_phys_write(&m, pa, &v, 2); }
+ static void wr8(uint64_t pa, uint8_t v) { hv_phys_write(&m, pa, &v, 1); }
+@@ -496,7 +501,7 @@ static void test_virtio_balloon(void) {
      rd8(bar + 0x1000); /* clear the ISR */
      hv_virtio_balloon_set_target(b, 1 << 20);
      hv_virtio_balloon_poll(b);
@@ -1320,7 +1648,7 @@ index 0bd3299..af1b3fb 100644
      check("config change in the ISR", rd8(bar + 0x1000) & 2, 2);
      /* three 16 KB pages of 0x5a: the first and third listed whole, the second missing a quarter */
      memset(ram(pages), 0x5a, 3 * 0x4000);
-@@ -522,10 +522,25 @@ static void test_virtio_balloon(void) {
+@@ -522,10 +527,25 @@ static void test_virtio_balloon(void) {
      wr16(bar + 0x3000, 0);
      check("one number per 16 KB page: both given back", b->given_back, 4);
      check("...and read zero", rd8(pages + 0x10000) | rd8(pages + 0xc000), 0);
@@ -1348,7 +1676,7 @@ index 0bd3299..af1b3fb 100644
      /* deflate the first page */
      put_pfns(list, pfn, 4);
      put_desc(deq, 0, list, 16, 0, 0);
-@@ -534,6 +549,41 @@ static void test_virtio_balloon(void) {
+@@ -534,6 +554,41 @@ static void test_virtio_balloon(void) {
      check("deflate element used", used_idx(deq), 1);
      check("deflated page taken back", b->taken_back, 1);
      check("page numbers outside RAM ignored", b->out_of_ram, 0);
@@ -1390,6 +1718,63 @@ index 0bd3299..af1b3fb 100644
      /* anonymous RAM (the phone's): pages are marked reusable */
      HvVirtioBalloon *a = hv_virtio_balloon_create(&m, board.pcie, board.ram, VMAPPLE_MEM, RAM_SIZE, -1);
      int aslot = (int)find_slot(0x1af4, 0x1045, 1);
+@@ -545,6 +600,56 @@ static void test_virtio_balloon(void) {
+     wr16(abar + 0x3000, 0);
+     check("anonymous: page given back", a->given_back, 1);
+     check("anonymous: madvise did not fail", a->failed, 0);
++    /* MSI-X, without which macOS 15 and later never hear of a new num_pages. The driver writes the vectors after its reset. */
++    uint64_t ecam = VMAPPLE_PCIE_ECAM + ((uint64_t)aslot << 15), table = VMAPPLE_PCIE_MMIO + 0x390000;
++    uint8_t cap = rd8(ecam + 0x34);
++    while (cap && rd8(ecam + cap) != 0x11) cap = rd8(ecam + cap + 1);
++    check("the balloon has an MSI-X capability", cap != 0, 1);
++    check("...with a vector for the config and one for each queue", rd16(ecam + cap + 2), 2);
++    check("...table and pending bits in BAR 0", rd32(ecam + cap + 4) << 16 | rd32(ecam + cap + 8), 0x2000);
++    check("no vector before the driver says one", rd16(abar + 0x10), 0xffff);
++    wr32(ecam + 0x10, (uint32_t)table);
++    for (uint32_t i = 0; i < 3; i++) {
++        wr32(table + 16 * i, (uint32_t)(VMAPPLE_GIC_MSI + 0x40)), wr32(table + 16 * i + 4, 0);
++        wr32(table + 16 * i + 8, VMAPPLE_MSI_BASE + 10 + i), wr32(table + 16 * i + 12, 0);
++    }
++    wr16(abar + 0x10, 0);
++    for (uint16_t i = 0; i < 2; i++) wr16(abar + 0x16, i), wr16(abar + 0x1a, (uint16_t)(1 + i));
++    check("the queue's vector reads back", rd16(abar + 0x1a), 2);
++    wr16(abar + 0x1a, 9);
++    check("a vector it does not have is refused", rd16(abar + 0x1a), 0xffff);
++    wr16(abar + 0x1a, 2);
++    rd8(abar + 0x1000);
++    const uint8_t *msg = board.gic->latch + VMAPPLE_MSI_BASE + 10;
++    hv_virtio_balloon_set_target(a, 2 << 20);
++    hv_virtio_balloon_poll(a);
++    check("MSI-X off: INTx as before", rd8(abar + 0x1000) | msg[0] << 8, 2);
++    wr16(ecam + cap + 2, 0xc000);
++    check("enable and mask stick, the size does not change", rd16(ecam + cap + 2), 0xc002);
++    hv_virtio_balloon_set_target(a, 3 << 20);
++    hv_virtio_balloon_poll(a);
++    check("all masked: nothing comes, it waits", msg[0] << 8 | rd32(table + 0x2000), 1);
++    wr16(ecam + cap + 2, 0x8000);
++    check("unmasked: the config's message comes", msg[0] << 8 | rd32(table + 0x2000), 0x100);
++    check("...only that one", msg[1] | msg[2], 0);
++    check("...and neither ISR nor INTx", rd8(abar + 0x1000) | a->vio.pci.intx, 0);
++    put_pfns(list + 0x1000, pfn, 4);
++    put_desc(aring, 1, list + 0x1000, 16, 0, 0);
++    offer(aring, 1);
++    wr16(abar + 0x3000, 0);
++    check("a finished list: the inflate queue's message", msg[1] | msg[2] << 8, 1);
++    memset(board.gic->latch + VMAPPLE_MSI_BASE + 10, 0, 3);
++    /* saved and loaded: the vectors come along */
++    HvStateBuf sb = {0};
++    check("saved", hv_virtio_balloon_save(a, &sb), 0);
++    wr16(abar + 0x10, 0xffff), wr32(table + 8, 0), wr16(ecam + cap + 2, 0);
++    HvStateReader sr = {.data = sb.data, .len = sb.len};
++    check("loaded", hv_virtio_balloon_load(a, &sr, 0), 0);
++    hv_virtio_config_changed(&a->vio);
++    check("...the config's message still comes", msg[0], 1);
++    wr8(abar + 0x14, 0);
++    check("a reset forgets the vectors", rd16(abar + 0x10), 0xffff);
++    free(sb.data);
+ }
+ 
+ /* FIPS-197 appendix C.1: AES-128, key 000102..0f, plaintext 00112233..ff. */
 diff --git a/tests/test_jit.c b/tests/test_jit.c
 index ec5e324..76b2094 100644
 --- a/tests/test_jit.c
