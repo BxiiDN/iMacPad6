@@ -18,7 +18,7 @@ macOS Apple silicon di **Xiaomi Pad 6** (`pipa`, Snapdragon 870, Adreno 650). Ha
 | Instruksi SHA-3 dan JavaScript (`FJCVTZS`) | Dijalankan lewat fungsi C karena tidak ada di Cortex-A77 | Diterjemahkan langsung menjadi kode ARMv8.2 |
 | Layar Mac | 1920 × 1080 | 1280 × 800 secara bawaan (sekitar separuh piksel), 16:10 seperti panelnya. Pilihan lain: 1472 × 920, 1920 × 1200, 2880 × 1800. |
 | Panel | Mengikuti Android (sampai 144 Hz) | 60 Hz selama Mac tampil, sama dengan layar Mac |
-| Memori Mac | Di berkas penyimpanan pada perangkat 8 GB ke bawah | Di RAM bila memori bebas cukup, selain itu tetap di penyimpanan |
+| Memori Mac | Di berkas penyimpanan pada perangkat 8 GB ke bawah | Di RAM bila memori bebas cukup, atau bila sisanya muat di swap terkompresi. Penyimpanan hanya jalan terakhir |
 | Driver GPU | Dipilih untuk tiap Mac | Turnip yang terpasang dipakai otomatis; daftar unduhan hanya untuk Adreno 650 |
 
 Ukuran layar tetap, jadi pilihan "layar adaptif" dan "Paskan layar" dihapus.
@@ -53,6 +53,8 @@ Bila Mac berhenti sendiri, Home menampilkan alasan yang dicatat Android dan tomb
 ## Memori
 
 Saat memori tablet menipis, aplikasi meminta sebagian memori Mac kembali lewat *balloon*. macOS 15 dan yang lebih baru mengabaikan permintaan itu sampai 1.4.5, karena drivernya hanya mendengar perangkat yang memakai MSI-X. Di Pad 6 asli dengan macOS 27.2, Android menghentikan Mac pada 291 MB memori bebas. Sejak 1.4.6 balloon memakai MSI-X.
+
+Memori Mac di berkas penyimpanan ternyata lambat dan tidak melindungi dari penghentian: dengan 1.4.6 di macOS 27.2, tablet membaca ulang sekitar 100.000 halaman per menit dan Mac tetap dihentikan dari luar setelah 14 menit, saat 2,3 GB memori masih bebas. Dugaannya, Android menghentikan proses yang terus membaca ulang halamannya; ini belum terbukti. Sejak 1.4.7 aplikasi memakai RAM dan swap terkompresi lebih dulu, dan baru pindah ke penyimpanan bila ruangnya kurang atau Mac dua kali berturut-turut dihentikan. Hasilnya di Pad 6 belum diuji.
 
 Di tablet 8 GB, macOS 13 adalah pilihan yang paling ringan.
 

@@ -501,9 +501,9 @@ impl Worker {
                     }
                     let s = &self.replay.objects.stats;
                     log(&format!(
-                        "{} execs, {} passes, {} draws, {} dispatches (outputs {} MB), {} failed calls; made {} functions, {}+{}+{} pipelines, {} buffers, {} textures, {} surfaces ({} failed), {} remaps, {} revived, {} objects and {} surfaces alive; {} frames, {}x{}, pointer {:?}",
-                        c.execs, c.passes, c.draws, c.dispatches, c.kernel_out_bytes >> 20, c.failed_calls, s.functions, s.render, s.tile, s.compute, s.buffers, s.textures, s.surfaces, s.failed, s.remaps, s.revived,
-                        self.replay.objects.live().0, self.replay.objects.live().1, self.screen.frames, self.screen.width, self.screen.height, self.lite.pointer()
+                        "{} execs, {} passes, {} draws, {} dispatches (outputs {} MB), {} failed calls; made {} functions, {}+{}+{} pipelines, {} buffers, {} textures, {} surfaces ({} failed, {} unmapped), {} remaps, {} revived, {} objects and {} surfaces ({} MB) alive; {} frames, {}x{}, pointer {:?}",
+                        c.execs, c.passes, c.draws, c.dispatches, c.kernel_out_bytes >> 20, c.failed_calls, s.functions, s.render, s.tile, s.compute, s.buffers, s.textures, s.surfaces, s.failed, s.unmaps, s.remaps, s.revived,
+                        self.replay.objects.live().0, self.replay.objects.live().1, self.replay.objects.surface_bytes() >> 20, self.screen.frames, self.screen.width, self.screen.height, self.lite.pointer()
                     ));
                     log(&format!("live: {}", self.replay.objects.memory()));
                 }

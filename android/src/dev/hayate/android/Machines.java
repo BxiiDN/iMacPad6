@@ -201,25 +201,37 @@ final class Machines {
     static String ramFileEnv(Context c, boolean onStorage, int ramMb) {
         File f = new File(c.getFilesDir(), "mac-memory");
         f.delete(); // left by a Mac that was killed before the engine removed it
-        // Which way the last run went, and when each was last ended from outside: the one that did better is taken.
+        // Which way the last run went, when each was last ended from outside, and how often memory was since the file last was.
         long now = System.currentTimeMillis();
         SharedPreferences p = prefs(c);
         String last = p.getString("ramRun", "");
-        if (!last.isEmpty() && ExitInfo.killedSince(c, p.getLong("ramRunAt", Long.MAX_VALUE))) p.edit().putLong("killed-" + last, now).commit();
+        // Up to 1.4.5 the Mac was never heard giving memory back, so what ended it in memory then says nothing about now.
+        if (p.getInt("ramRules", 0) != RAM_RULES)
+            p.edit().putInt("ramRules", RAM_RULES).remove("killed-swap").remove("killed-file").remove("swapKills").commit();
+        else if (!last.isEmpty() && ExitInfo.killedSince(c, p.getLong("ramRunAt", Long.MAX_VALUE)))
+            p.edit().putLong("killed-" + last, now).putInt("swapKills", last.equals("file") ? 0 : p.getInt("swapKills", 0) + 1).commit();
         long swapKilled = p.getLong("killed-swap", 0), fileKilled = p.getLong("killed-file", 0);
         long avail = availableRamMb(c), swapFree = freeSwapMb();
         boolean room = c.getFilesDir().getUsableSpace() > ((long) ramMb + 1024) << 20;
-        String run;
-        // With this much to spare, memory: file pages are written out and mapped again all the time, which is what makes it slow.
-        if (!onStorage || !room || avail >= ramMb + SPARE_RAM_MB) run = "memory";
-        // A file's pages count as Android's cache: it drops them for others and reads them back, thousands a second, and
-        // kills the one it reads for when that is all it does. Its compressed swap, free, holds what does not fit instead.
-        else if (avail >= ramMb && avail + swapFree / 2 >= ramMb + SPARE_RAM_MB && (swapKilled == 0 || swapKilled < fileKilled)) run = "swap";
-        else run = "file";
+        int swapKills = p.getInt("swapKills", 0);
+        String run = ramWay(onStorage && room, avail, swapFree, ramMb, swapKills);
         p.edit().putString("ramRun", run).putLong("ramRunAt", now).remove("swapRun").remove("swapKilled").commit();
         Native.setEnv("HV_RAM_NOTE=" + run + ",free=" + avail + "MB,swap-free=" + swapFree + "MB,last=" + (last.isEmpty() ? "unknown" : last)
-            + ",swap-killed=" + ago(now, swapKilled) + ",file-killed=" + ago(now, fileKilled));
+            + ",swap-killed=" + ago(now, swapKilled) + ",swap-kills=" + swapKills + ",file-killed=" + ago(now, fileKilled));
         return "HV_RAM_FILE=" + (run.equals("file") ? f.getAbsolutePath() : "memfd");
+    }
+
+    /** Counts up when the kills noted before no longer say which way is the better one. */
+    private static final int RAM_RULES = 2;
+
+    /** Where the Mac's memory goes: "memory" and "swap" are the app's own memory, "file" a file in storage. */
+    static String ramWay(boolean fileOk, long avail, long swapFree, int ramMb, int swapKills) {
+        // With this much to spare, memory: file pages are written out and mapped again all the time, which is what makes it slow.
+        if (!fileOk || avail >= ramMb + SPARE_RAM_MB) return "memory";
+        // A file's pages count as Android's cache: it drops them for others and reads them back, 100,000 a minute on a Pad 6
+        // with 2 GB free, and the Mac was ended from outside there each time. Its compressed swap, free, holds what does not
+        // fit instead. The file is for a tablet without that room, or once memory was ended twice in a row.
+        return avail >= ramMb && avail + swapFree / 2 >= ramMb + SPARE_RAM_MB && swapKills < 2 ? "swap" : "file";
     }
 
     private static String ago(long now, long at) {

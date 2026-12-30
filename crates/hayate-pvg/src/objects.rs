@@ -105,6 +105,8 @@ pub struct Object {
     pub color_writes: Option<u8>,
     /// A render pipeline's color attachments with a declared pixel format (even if write_mask is 0).
     pub color_bound: Option<u8>,
+    /// A render pipeline's color attachment formats as the guest numbers them, by index (for the log).
+    pub color_formats: Vec<(u32, u32)>,
     /// A render pipeline whose fragment function is the window server's `SimpleTextureFragment`
     /// (its frame's copy of the last one's rects, `Replay`'s copy blits).
     pub simple_texture: bool,
@@ -148,6 +150,7 @@ impl Object {
             label: None,
             color_writes: None,
             color_bound: None,
+            color_formats: Vec::new(),
             simple_texture: false,
             kernel_writes: Vec::new().into(),
             kernel_texture_writes: Vec::new().into(),
@@ -853,6 +856,8 @@ pub struct Stats {
     pub buffers: u64,
     pub textures: u64,
     pub surfaces: u64,
+    /// Surfaces the guest told it was done with.
+    pub unmaps: u64,
     pub failed: u64,
     /// Guest page tables that changed under a mapped object.
     pub remaps: u64,
@@ -1627,6 +1632,12 @@ impl Objects {
 
     pub fn unmap_surface(&mut self, mapping: u32) {
         self.surfaces.remove(&(mapping as u64));
+        self.stats.unmaps += 1;
+    }
+
+    /// What the live surfaces' pages come to, in bytes.
+    pub fn surface_bytes(&self) -> u64 {
+        self.surfaces.values().map(|s| s.mapping.len as u64).sum()
     }
 
     fn function_of(&mut self, task: u32, r#ref: Option<u32>) -> Result<Function, String> {
@@ -2006,6 +2017,9 @@ impl Objects {
                     Pipeline::Render(r) => Some(r.color_attachments.iter().filter(|a| a.write_mask & 15 != 0 && a.index < 8).fold(0u8, |m, a| m | 1 << a.index)),
                     _ => None,
                 };
+                if let Pipeline::Render(r) = &decoded {
+                    o.color_formats = r.color_attachments.iter().filter(|a| a.pixel_format != 0).map(|a| (a.index as u32, a.pixel_format as u32)).collect();
+                }
                 o.color_bound = match &decoded {
                     Pipeline::Render(r) => Some(r.color_attachments.iter().filter(|a| a.pixel_format != 0 && a.index < 8).fold(0u8, |m, a| m | 1 << a.index)),
                     _ => None,

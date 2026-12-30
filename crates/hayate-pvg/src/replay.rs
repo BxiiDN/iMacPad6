@@ -3,7 +3,7 @@
 //! driver's, as that file lists them.
 
 use crate::objects::{texture_descriptor, Made, Object, Objects};
-use metal2vulkan::metal::{ResourceUsage, BarrierScope, CullMode, DepthClipMode, IndexType, RenderStages, TriangleFillMode, Winding};
+use metal2vulkan::metal::{ResourceUsage, BarrierScope, CullMode, DepthClipMode, IndexType, PixelFormat, RenderStages, TriangleFillMode, Winding};
 use metal2vulkan_runtime::{
     BlitCommandEncoder, BlitOption, Buffer, ClearColor, CommandBuffer, CommandQueue, ComputeCommandEncoder, DrawPrimitiveType, LoadAction,
     Origin, RenderCommandEncoder, RenderPassDescriptor, ResourceRef, ScissorRect, Size, StoreAction, Texture, Viewport,
@@ -186,6 +186,9 @@ pub struct Replay {
     pub copy_checks: Vec<(u64, u64, Vec<[u32; 4]>, u64, (u32, u32, u64, Vec<u8>))>,
     /// The render pipeline the open encoder has set (its ref), 0 for none: setting it again is skipped.
     last_pipeline: u32,
+    /// The current pass's color formats, by index, and how many refused pipelines were told in the log.
+    pass_formats: Vec<(usize, PixelFormat)>,
+    told_formats: u32,
     /// HV_PVG_PASSDUMP: the fragment buffers bound (index -> ref, offset) and the pipeline's label.
     frag_bufs: std::collections::HashMap<u32, (u32, u64)>,
     vert_bufs: std::collections::HashMap<u32, (u32, u64)>,
@@ -369,7 +372,7 @@ impl Replay {
 
     pub fn new(objects: Objects) -> Result<Replay, String> {
         let queue = objects.device().new_command_queue().map_err(|e| format!("queue: {e}"))?;
-        Ok(Replay { last_write: Default::default(), objects, queue, counts: Counts::default(), pipeline_set: false, pass_draws: 0, scan_trace: false, scan_target: None, scan_src: None, copy_pass: false, blit_pass: None, copy_checks: Vec::new(), last_pipeline: 0, pre: PrePass::default(), dump: None, frag_bufs: Default::default(), vert_bufs: Default::default(), label: String::new(), skip_label: String::new(), to_rgba8: None, synced_buffers: Vec::new(), blit_ranges: Vec::new(), kernel_outs: Vec::new(), kernel_bufs: Vec::new(), kernel_writes: Vec::new().into(), kernel_textures: Vec::new(), kernel_texture_writes: Vec::new().into(), unflagged: false, wrote: Vec::new(), cur_res: Vec::new(), gpu: (0, (0, 0, 0, 0)), at_start: (0, 0), first_target: String::new(), longest_target: String::new() })
+        Ok(Replay { last_write: Default::default(), objects, queue, counts: Counts::default(), pipeline_set: false, pass_draws: 0, scan_trace: false, scan_target: None, scan_src: None, copy_pass: false, blit_pass: None, copy_checks: Vec::new(), last_pipeline: 0, pass_formats: Vec::new(), told_formats: 0, pre: PrePass::default(), dump: None, frag_bufs: Default::default(), vert_bufs: Default::default(), label: String::new(), skip_label: String::new(), to_rgba8: None, synced_buffers: Vec::new(), blit_ranges: Vec::new(), kernel_outs: Vec::new(), kernel_bufs: Vec::new(), kernel_writes: Vec::new().into(), kernel_textures: Vec::new(), kernel_texture_writes: Vec::new().into(), unflagged: false, wrote: Vec::new(), cur_res: Vec::new(), gpu: (0, (0, 0, 0, 0)), at_start: (0, 0), first_target: String::new(), longest_target: String::new() })
     }
 
     fn note<T>(&mut self, what: &str, r: Result<T, metal2vulkan_runtime::Error>) {
@@ -377,6 +380,17 @@ impl Replay {
             self.counts.failed_calls += 1;
             self.objects.complain(format!("{what}: {e}"));
         }
+    }
+
+    /// A pipeline the pass refused: its color formats and the pass's, for the log (a few times).
+    fn tell_formats(&mut self, task: u32, pipeline: u32) {
+        if self.told_formats >= 8 {
+            return;
+        }
+        self.told_formats += 1;
+        let o = self.objects.known(task, pipeline);
+        let (label, wants) = o.map_or_else(Default::default, |o| (o.label.clone().unwrap_or_default(), o.color_formats.clone()));
+        eprintln!("hengevm: pvg-vk: pipeline \"{label}\" of color formats (index, MTLPixelFormat) {wants:?} refused in a pass into {:?}", self.pass_formats);
     }
 
     pub fn command_buffer(&mut self) -> Option<CommandBuffer> {
@@ -1250,6 +1264,8 @@ impl Replay {
             attach!(d.color_attachments[i], o);
             d.color_attachments[i].clear_color = ClearColor::new(r.f64(o + 0x1c), r.f64(o + 0x24), r.f64(o + 0x2c), r.f64(o + 0x34));
         }
+        self.pass_formats.clear();
+        self.pass_formats.extend((0..8).filter_map(|i| Some((i, d.color_attachments[i].texture.as_ref()?.pixel_format()))));
         for o in (0..color_ref.len()).map(|i| 0x4c + i * 0x3c) {
             self.wrote_texture(r.u32(o));
             self.wrote_texture(r.u32(o + 4));
@@ -1665,7 +1681,11 @@ impl Replay {
                     Made::Render(state) => {
                         self.pipeline_set = true;
                         self.last_pipeline = r.u32(0);
-                        e.set_render_pipeline_state(&state)
+                        let set = e.set_render_pipeline_state(&state);
+                        if set.is_err() {
+                            self.tell_formats(task, r.u32(0));
+                        }
+                        set
                     }
                     _ => {
                         self.pipeline_set = false;
